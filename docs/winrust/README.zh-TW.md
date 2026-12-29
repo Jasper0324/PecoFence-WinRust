@@ -8,6 +8,12 @@
 >
 > 本專案基於 Apache-2.0 授權的 PecoFence v0.5.7 獨立修改。配套補丁適用於 [WinRust](https://github.com/HuhDept/WinRust) v0.9.1，感謝 HuhDept、Lemxy 及 WinRust 貢獻者。本專案並非兩個上游專案的官方產品、發行版本、背書或程式碼簽章身分。
 
+## 下載即用整合包
+
+**[下載 Windows x64 整合 ZIP](https://github.com/Jasper0324/PecoFence-WinRust/releases/download/v0.5.7-winrust-0.9.1-r1/PecoFence-WinRust-v0.5.7-winrust-0.9.1-r1-x64.zip)** · [發行說明及 SHA-256 驗證](https://github.com/Jasper0324/PecoFence-WinRust/releases/tag/v0.5.7-winrust-0.9.1-r1)
+
+內含 PecoFence 可攜版、WinRust v0.9.1 配套桌面程式、具版本與雜湊驗證的互動式 Setup.cmd，以及安裝、復原腳本。無須編譯。此包未經官方簽章，僅接受已識別的官方 WinRust v0.9.1 桌面執行檔。請先閱讀[快速使用指南](../../release-tools/docs/QUICK-START.zh-TW.md)，檢查驗證值並儲存工作。
+
 ## 專案目的
 
 WinRust 替換 Windows 桌面後，原版 PecoFence 所依賴的桌面圖示宿主會改變，可能導致柵欄無法正常定位。本版旨在保留 WinRust 的替換桌面，而非切換回 Windows 原生檔案總管桌面。

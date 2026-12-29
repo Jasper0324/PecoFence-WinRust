@@ -8,6 +8,12 @@ English | [简体中文](docs/winrust/README.zh-CN.md) | [繁體中文](docs/win
 >
 > This independent derivative is based on PecoFence v0.5.7 under Apache-2.0. The companion patch targets [WinRust](https://github.com/HuhDept/WinRust) v0.9.1; credit to HuhDept, Lemxy and the WinRust contributors. This is not an official product, release, endorsement or code-signing identity of either upstream project.
 
+## Download ready-to-use package
+
+**[Download the Windows x64 integration ZIP](https://github.com/Jasper0324/PecoFence-WinRust/releases/download/v0.5.7-winrust-0.9.1-r1/PecoFence-WinRust-v0.5.7-winrust-0.9.1-r1-x64.zip)** · [Release notes and SHA-256 checksum](https://github.com/Jasper0324/PecoFence-WinRust/releases/tag/v0.5.7-winrust-0.9.1-r1)
+
+The ZIP contains the portable PecoFence binaries, the version-matched WinRust v0.9.1 desktop companion, and a guided Setup.cmd menu with verified backup and restore. No compiler is required. The package is unsigned and **only supports the exact recognized official WinRust v0.9.1 desktop binary**. Read the [quick-start instructions](release-tools/QUICK-START.md), verify the checksum, save your work and test before replacing the shell.
+
 ## Why this project exists
 
 Replacing the Windows desktop shell with WinRust changes the desktop icon host. An unmodified PecoFence may be unable to attach its fences correctly. This edition aims to keep the WinRust replacement desktop active, rather than requiring the Windows Explorer desktop to return.
@@ -30,7 +36,7 @@ Replacing the Windows desktop shell with WinRust changes the desktop icon host. 
 3. Apply the [companion WinRust v0.9.1 desktop patch](compatibility/winrust-v0.9.1/README.md) in a separate official WinRust checkout. Compile and test the matching rust-explorer binary before replacing the installed component.
 4. Point the bridge marker at the new portable configuration as documented in the integration guide. You can then double-click the PecoFence shortcut. The --open-settings option opens the existing settings window; --portable is for the quiet startup entry.
 
-No installers, user configuration, personal paths, logs, or generated build directories are published. The licensed upstream WebView2 loader remains a source-checkout build dependency.
+The source tree contains no user configuration, personal paths, logs, or generated build directories. The licensed upstream WebView2 loader remains a source-checkout build dependency.
 
 ## Versions and compatibility
 

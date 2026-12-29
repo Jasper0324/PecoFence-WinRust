@@ -8,6 +8,12 @@
 >
 > Apache-2.0 ライセンスの PecoFence v0.5.7 を基にした独立した改変版です。付属パッチは [WinRust](https://github.com/HuhDept/WinRust) v0.9.1 を対象としています。HuhDept、Lemxy、および WinRust の貢献者の皆様にも感謝します。本プロジェクトは両上流プロジェクトの公式製品・リリース・推奨・署名版ではありません。
 
+## ビルド不要の統合パッケージ
+
+**[Windows x64 統合 ZIP をダウンロード](https://github.com/Jasper0324/PecoFence-WinRust/releases/download/v0.5.7-winrust-0.9.1-r1/PecoFence-WinRust-v0.5.7-winrust-0.9.1-r1-x64.zip)** · [リリースノートと SHA-256](https://github.com/Jasper0324/PecoFence-WinRust/releases/tag/v0.5.7-winrust-0.9.1-r1)
+
+ポータブル PecoFence、WinRust v0.9.1 用デスクトップコンポーネント、バージョンとハッシュを検証する対話式 Setup.cmd、インストール・復元スクリプトが含まれます。ビルドは不要です。公式署名はなく、検証済みの公式 WinRust v0.9.1 デスクトップ実行ファイルのみ対応します。[クイックスタート](../../release-tools/docs/QUICK-START.ja.md) を読み、チェックサムを確認し作業を保存してから使用してください。
+
 ## プロジェクトの目的
 
 WinRust が Windows のデスクトップシェルを置き換えると、PecoFence が使用するデスクトップアイコンのホストが変わり、フェンスを正しく表示できない場合があります。本版では Windows 標準 Explorer のデスクトップに戻さず、WinRust の置き換えデスクトップを維持することを目指しています。
