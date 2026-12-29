@@ -13,3 +13,9 @@ and limitations under the License.
 
 Third-party components keep their own licenses; see third_party/README.md and the
 THIRD-PARTY-LICENSES.txt file shipped with each release.
+
+Unofficial PecoFence-WinRust compatibility edition. Modified 2026-12-30 by the
+maintainer of this derivative repository. The upstream creator DayuanJiang and
+PecoFence contributors retain their copyright; this is not an official release,
+endorsement, or signing identity. Modifications are distributed under Apache-2.0.
+See MODIFICATIONS.md for the list of changed source files and provenance.

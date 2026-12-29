@@ -1,3 +1,4 @@
+// Modified for the unofficial PecoFence-WinRust compatibility edition (2026-12-30).
 //! Fluent and Liquid Glass design tokens for fence chrome.
 //!
 //! Interaction tokens follow WinUI; cool neutral surfaces and directional glass edges give
@@ -532,11 +533,14 @@ impl Theme {
     pub const fn with_liquid_glass(mut self) -> Self {
         self.liquid_glass = true;
         self.corner_radius = 16.0;
+        // A stronger optical bend and bright directional highlights, with the flat face
+        // remaining clear. Theme files can still override either independently.
+        self.lens = Lens { refraction: 1.38, rim_light: 1.30 };
         self.material = match self.mode {
             ThemeMode::Dark => MicaTint::LIQUID_DARK,
             ThemeMode::Light => MicaTint::LIQUID_LIGHT,
         };
-        self.glass_rim_top = ColorF::from_rgba8(0xFF, 0xFF, 0xFF, 0xCD);
+        self.glass_rim_top = ColorF::from_rgba8(0xFF, 0xFF, 0xFF, 0xED);
         match self.mode {
             ThemeMode::Dark => {
                 self.solid_fill = ColorF::from_rgba8(0x21, 0x29, 0x35, 0xFA);

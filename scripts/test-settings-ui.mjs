@@ -1,3 +1,4 @@
+// Modified for the unofficial PecoFence-WinRust compatibility edition (2026-12-30).
 // Dependency-free browser regression suite for the actual WebView settings document.
 // Run: node scripts/test-settings-ui.mjs --run
 // It opens the page in a headless Edge, Chrome or Chromium (PECOFENCE_UI_TEST_BROWSER names another
@@ -41,10 +42,10 @@ const fixture = {
     ],
   },
   fences: [
-    { id: 'fence-a', title: 'Documents', kind: 'virtual', host: null, hostId: 'fence-a', virtualDesktops: ['{B}'], iconSize: 48, spacing: 'normal', spacingPx: 0, labelLines: 2, layout: 'icons', iconAlign: 'left', autoHeight: false, locked: false, excludeFromQuickHide: false, opacity: 'default', tint: null, titleColor: 'theme', titleSize: 'normal', titleOnHover: 'default', openFoldersInside: false, portal: null },
-    { id: 'fence-b', title: 'Images', kind: 'virtual', host: 'Documents', hostId: 'fence-a', iconSize: 96, spacing: 'loose', spacingPx: 16, labelLines: 1, layout: 'list', autoHeight: true, locked: false, excludeFromQuickHide: false, opacity: 'transparent', tint: null, tabColor: 'E74856', titleColor: 'theme', titleSize: 'normal', titleOnHover: 'default', portal: null },
-    { id: 'inbox', title: 'Desktop', kind: 'inbox', host: null, hostId: 'inbox', iconSize: 48, spacing: 'normal', spacingPx: 0, labelLines: 3, layout: 'icons', autoHeight: false, locked: true, excludeFromQuickHide: true, opacity: 'solid', tint: '0078D4', tintTitleOnly: true, titleColor: 'tint', titleSize: 'large', titleOnHover: 'hover', hideWhenEmpty: true, desktopLayout: true, openFoldersInside: true, expandUpward: true, portal: null },
-    { id: 'portal', title: 'Portal', kind: 'portal', host: null, hostId: 'portal', iconSize: 32, spacing: 'compact', spacingPx: -12, labelLines: 0, layout: 'icons', iconAlign: 'center', autoHeight: false, locked: false, excludeFromQuickHide: false, opacity: 'clear', tint: '123456', titleColor: 'ABCDEF', titleSize: 'small', titleOnHover: 'always', portal: { navigate: true, titleIcon: false } },
+    { id: 'fence-a', title: 'Documents', kind: 'virtual', host: null, hostId: 'fence-a', virtualDesktops: ['{B}'], iconSize: 48, spacing: 'normal', spacingPx: 0, labelLines: 2, layout: 'icons', iconAlign: 'left', autoHeight: false, locked: false, excludeFromQuickHide: false, opacity: 'default', opacityPercent: 63, tintSystemAccent: false, titleFamily: 'theme', titleBarColor: null, tint: null, titleColor: 'theme', titleSize: 'normal', titleOnHover: 'default', openFoldersInside: false, portal: null },
+    { id: 'fence-b', title: 'Images', kind: 'virtual', host: 'Documents', hostId: 'fence-a', iconSize: 96, spacing: 'loose', spacingPx: 16, labelLines: 1, layout: 'list', autoHeight: true, locked: false, excludeFromQuickHide: false, opacity: 'transparent', opacityPercent: 0, tint: null, tabColor: 'E74856', titleColor: 'theme', titleSize: 'normal', titleOnHover: 'default', portal: null },
+    { id: 'inbox', title: 'Desktop', kind: 'inbox', host: null, hostId: 'inbox', iconSize: 48, spacing: 'normal', spacingPx: 0, labelLines: 3, layout: 'icons', autoHeight: false, locked: true, excludeFromQuickHide: true, opacity: 'solid', opacityPercent: 100, tint: '0078D4', tintTitleOnly: true, titleColor: 'tint', titleSize: 'large', titleOnHover: 'hover', hideWhenEmpty: true, desktopLayout: true, openFoldersInside: true, expandUpward: true, portal: null },
+    { id: 'portal', title: 'Portal', kind: 'portal', host: null, hostId: 'portal', iconSize: 32, spacing: 'compact', spacingPx: -12, labelLines: 0, layout: 'icons', iconAlign: 'center', autoHeight: false, locked: false, excludeFromQuickHide: false, opacity: 'clear', opacityPercent: 34, tint: '123456', titleColor: 'ABCDEF', titleSize: 'small', titleOnHover: 'always', portal: { navigate: true, titleIcon: false } },
   ],
   tintPalette: [{ name: '红', hex: 'E74856' }, { name: '蓝', hex: '0078D4' }, { name: '灰', hex: '7A7574' }],
   snapshots: [{ id: 'snapshot-a', name: 'Before changes', date: '2026-09-09', fenceCount: 4 }],
@@ -170,7 +171,7 @@ function bridge() {
         if (message.name === 'addTemplate' && !state.rules.list.some(r => r.template === message.template)) {
           // Mirror the host: a new fence plus its rule at the top of the list.
           const id = 'tpl-' + message.template;
-          state.fences.push({ id, title: message.template, kind: 'virtual', host: null, iconSize: 48, spacing: 'normal', spacingPx: 0, labelLines: 2, layout: 'icons', autoHeight: false, locked: false, excludeFromQuickHide: false, opacity: 'default', tint: null, titleColor: 'theme', titleSize: 'normal', titleOnHover: 'default', portal: null });
+          state.fences.push({ id, title: message.template, kind: 'virtual', host: null, iconSize: 48, spacing: 'normal', spacingPx: 0, labelLines: 2, layout: 'icons', autoHeight: false, locked: false, excludeFromQuickHide: false, opacity: 'default', opacityPercent: 63, tintSystemAccent: false, titleFamily: 'theme', titleBarColor: null, tint: null, titleColor: 'theme', titleSize: 'normal', titleOnHover: 'default', portal: null });
           const idle = message.template === 'cleanup';
           const allOf = idle ? [{ cond: 'type', value: ['installers', 'archives'] }, { cond: 'idleDays', value: { min: 30 } }] : message.template === 'downloads' ? [{ cond: 'fromWeb', value: null }] : [{ cond: 'type', value: [message.template] }];
           const at = idle ? 0 : state.rules.list.findIndex(r => !r.allOf.some(c => c.cond === 'idleDays'));
@@ -188,12 +189,16 @@ function bridge() {
           // 在哪个虚拟桌面显示: `all` or one desktop's id, kept as the list of ids.
           else if (message.prop === 'virtualDesktops') fence.virtualDesktops = message.value === 'all' ? [] : [message.value];
           else if (message.prop === 'sort') setSort(fence, message.value);
-          else if (message.prop !== 'dockTop') fence[message.prop] = message.value;
+          else if (message.prop === 'dockTop') { fence.dockTop = message.value === true; if (fence.dockTop) fence.dock = 'none'; }
+          else fence[message.prop] = message.value;
+          if (['titleColor', 'titleBarColor'].includes(message.prop) && typeof message.value === 'string' && message.value.startsWith('#')) fence[message.prop] = message.value.slice(1).toUpperCase();
+          if (message.prop === 'tint') fence.tintSystemAccent = false;
+          if (message.prop === 'opacityPercent') fence.opacity = ({0:'transparent',34:'clear',63:'default',100:'solid'})[message.value] || (message.value < 63 ? 'clear' : 'solid');
           if (message.prop === 'spacingPx') fence.spacing = message.value <= -8 ? 'compact' : message.value >= 12 ? 'loose' : 'normal';
         }
         // 应用到所有栅栏 and its 撤销: many options of many fences at once.
         if (message.type === 'setFences') {
-          const ofWindow = ['opacity', 'transparentOnHover', 'tint', 'tintTitleOnly', 'titleOnHover', 'locked', 'excludeFromQuickHide', 'expandUpward'];
+          const ofWindow = ['darkenRolledTitle', 'rolledTitleDarkness', 'opacity', 'opacityPercent', 'tintSystemAccent', 'transparentOnHover', 'tint', 'tintTitleOnly', 'titleOnHover', 'locked', 'excludeFromQuickHide', 'expandUpward'];
           for (const c of message.changes) {
             const fence = state.fences.find(f => f.id === c.id);
             if (!fence) continue;
@@ -203,13 +208,14 @@ function bridge() {
             for (const f of tabs) {
               if (c.prop === 'sort' && !message.what.endsWith('_undo')) setSort(f, c.value);
               f[c.prop] = c.value;
+              if (c.prop === 'opacityPercent') f.opacity = ({0:'transparent',34:'clear',63:'default',100:'solid'})[c.value] || (c.value < 63 ? 'clear' : 'solid');
               if (c.prop === 'tint' && c.value === null && f.titleColor === 'tint') f.titleColor = 'theme';
             }
           }
         }
         // 新栅栏也用这些设置: the host keeps the 外观 and 布局 of one fence, and says of every
         // fence whether it is like them.
-        const keptProps = ['opacity', 'transparentOnHover', 'tint', 'tintTitleOnly', 'titleColor', 'titleSize', 'titleOnHover', 'layout', 'sort', 'sortOrder', 'foldersFirst', 'iconSize', 'spacingPx', 'labelLines', 'iconAlign'];
+        const keptProps = ['opacityPercent', 'transparentOnHover', 'tint', 'tintTitleOnly', 'titleColor', 'titleSize', 'titleOnHover', 'layout', 'sort', 'sortOrder', 'foldersFirst', 'iconSize', 'spacingPx', 'labelLines', 'iconAlign'];
         const lookOf = fence => JSON.stringify(keptProps.map(p => fence[p] ?? null));
         if (message.type === 'setNewFences') {
           const fence = state.fences.find(f => f.id === message.id);
@@ -1288,7 +1294,7 @@ async function runTests() {
     assert(doc.getElementById('fenceOpenFolders').style.display === 'none', 'Open-folders-inside offered for a portal');
     assert(doc.querySelector('[data-fence=portalNavigate]').classList.contains('on') && !doc.querySelector('[data-fence=portalTitleIcon]').classList.contains('on'), 'Portal flags wrong');
     assert(doc.querySelector('[data-fence=tint]').value === '123456' && doc.querySelector('[data-fence=titleColor]').value === 'ABCDEF', 'Imported custom colours not represented');
-    assert(doc.querySelector('[data-fence=iconSize]').value === '32' && doc.querySelector('[data-fence=spacingPx]').value === '-12' && doc.querySelector('[data-fence=opacity]').value === 'clear', 'Layout values not shown');
+    assert(doc.querySelector('[data-fence=iconSize]').value === '32' && doc.querySelector('[data-fence=spacingPx]').value === '-12' && doc.querySelector('[data-fence=opacityPercent]').value === '34', 'Layout values not shown');
     assert(doc.querySelector('[data-fence=iconAlign]').value === 'center', 'Icon alignment not shown');
     assert(!doc.getElementById('fenceNameLines').classList.contains('disabled') && doc.querySelector('[data-fence=labelLines]').value === '0', 'No-labels choice not shown');
     assert([...doc.querySelectorAll('#fenceLabelLines option')].map(o => o.value + o.textContent).join() === '0不显示,1一行,2两行,3三行', 'Icon label choices wrong');
@@ -1428,7 +1434,7 @@ async function runTests() {
     doc.getElementById('fenceLooksAllBtn').click(); await settle();
     const looks = batches().at(-1);
     const props = looks.changes.filter(c => c.id === 'fence-a').map(c => c.prop);
-    assert(props.indexOf('tint') < props.indexOf('titleColor') && props.includes('opacity'), 'Looks: ' + props.join());
+    assert(props.indexOf('tint') < props.indexOf('titleColor') && props.includes('opacityPercent'), 'Looks: ' + props.join());
     assert(fence('fence-a').tint === '123456' && fence('fence-a').titleColor === 'ABCDEF' && fence('fence-a').opacity === 'clear', 'fence-a did not take the looks');
     assert(fence('inbox').opacity === 'solid', 'The desktop-like 「桌面」 took the looks');
     doc.getElementById('fenceLooksAllBtn').click(); await settle();
@@ -1453,7 +1459,7 @@ async function runTests() {
     assert(!use.hidden && use.textContent === '改用这些设置' && !clear.hidden && says() === `以后新建的栅栏用的是从“${name}”保存的外观和布局`, 'On another fence: ' + row.textContent);
     // The fence they came from, changed since: what is kept does not follow it.
     pickFence(doc, 'fence-a'); await settle();
-    change(doc, 'fenceOpacity', 'clear'); await settle();
+    change(doc, 'fenceOpacity', '34'); await settle();
     assert(!use.hidden && says().includes(name), 'Changed since: ' + row.textContent);
     clear.click(); await settle();
     assert(sent().length === 2 && sent()[1].id === null && clear.hidden && use.textContent === '用于新栅栏', '恢复默认: ' + JSON.stringify(sent()) + row.textContent);
@@ -1493,7 +1499,7 @@ async function runTests() {
     doc = await reset();
     const sel = doc.querySelector('[data-bind=labelSize]'), card = sel.closest('.card');
     assert([...sel.options].map(o => o.value + '=' + o.textContent).join() === 'small=小,normal=标准,large=大,extraLarge=特大', 'Options: ' + [...sel.options].map(o => o.value + '=' + o.textContent).join());
-    assert(sel.value === 'normal' && card.previousElementSibling.querySelector('#fontFamily'), 'Default not shown, or not right under 字体: ' + sel.value);
+    assert(sel.value === 'normal' && card.closest('#page-general').querySelector('#fontFamily'), 'Default not shown, or not right under 字体: ' + sel.value);
     sel.value = 'large'; sel.dispatchEvent(new frame.contentWindow.Event('change', { bubbles: true })); await settle();
     const patch = frame.contentWindow.testMessages.filter(m => m.type === 'patchSettings').at(-1);
     assert(patch && patch.settings.labelSize === 'large', 'Not posted: ' + JSON.stringify(patch && patch.settings.labelSize));
@@ -2561,7 +2567,7 @@ async function runTests() {
     assert(wd.contains(doc.getElementById('wdHotkey')) && !wd.classList.contains('child') && wd.querySelector('.t').textContent === '临时显示 Windows 桌面', 'The shortcut box is not in the 临时显示 Windows 桌面 card');
     assert(doc.getElementById('wdHotkeyHelp').textContent.includes('隐藏所有栅栏'), 'The card does not say what it does: ' + doc.getElementById('wdHotkeyHelp').textContent);
     const textColor = doc.querySelector('[data-bind=labelColor]').closest('.card');
-    assert(textColor.querySelector('.t').textContent === '文字颜色' && textColor.querySelector('.s').textContent.includes('栅栏标题'), 'Text colour card not renamed');
+    assert(textColor.querySelector('.t').textContent === '图标名称颜色' && !doc.querySelector('[data-bind=titleTextColor]'), 'General only controls icon name colour');
     const firstCard = doc.querySelector('#page-general .card');
     assert(firstCard.querySelector('[data-bind=language]'), 'The language is not the first card');
   });
@@ -2738,12 +2744,12 @@ async function runTests() {
     }
     doc.querySelector('[data-page=fences]').click();
     pickFence(doc, 'fence-b');
-    assert(doc.querySelector('[data-fence=opacity]').value === 'transparent', 'Fully transparent preset not shown');
+    assert(doc.querySelector('[data-fence=opacityPercent]').value === '0', 'Fully transparent preset not shown');
     pickFence(doc, 'fence-a');
-    change(doc, 'fenceOpacity', 'transparent'); await settle();
+    change(doc, 'fenceOpacity', '0'); await settle();
     const sent = frame.contentWindow.testMessages.filter(m => m.type === 'setFence').at(-1);
-    assert(sent.id === 'fence-a' && sent.prop === 'opacity' && sent.value === 'transparent', 'Fully transparent not posted');
-    assert(doc.querySelector('[data-fence=opacity]').value === 'transparent', 'Refreshed opacity not reflected');
+    assert(sent.id === 'fence-a' && sent.prop === 'opacityPercent' && sent.value === 0, 'Fully transparent not posted');
+    assert(doc.querySelector('[data-fence=opacityPercent]').value === '0', 'Refreshed opacity not reflected');
   });
   await test('Tab bar position is shown and posted', async () => {
     doc.querySelector('[data-page=general]').click();
@@ -3552,7 +3558,7 @@ async function runTests() {
       const locale = language === 'system' ? 'en' : language;
       assert(doc.documentElement.lang === locale, 'Wrong document language: ' + language);
       assert(doc.querySelector('[data-page=general]').textContent.includes(win.PecoFenceI18n.text('常规')), 'Navigation was not translated: ' + language);
-      const sizeTicks = [...doc.querySelectorAll('#page-fences .slider-ticks b')].slice(0, 4).map(b => b.textContent);
+      const sizeTicks = [...doc.getElementById('fenceIconSize').closest('.slider-track').querySelectorAll('.slider-ticks b')].slice(0, 4).map(b => b.textContent);
       assert(sizeTicks.join() === ['小', '中', '较大', '大'].map(k => win.PecoFenceI18n.text('图标大小\x04' + k)).join() && !sizeTicks.join().includes('\x04'), 'Icon size ticks not translated: ' + language);
       assert(doc.getElementById('nrName').value === 'My rule 中文 {0}' && doc.querySelector('#nrCats input').checked, 'Draft rule input lost: ' + language);
       assert(current().fences[0].title === '名称' && current().rules.list[0].name === '保存快照' && current().snapshots[0].name === '桌面 {1}', 'User data changed: ' + language);
@@ -5001,10 +5007,10 @@ async function runTests() {
   // Six fences: Work with its tab Plans (the state lists the tab after another fence), Apps,
   // Photos (tinted, title in the tint, locked), the note Todo and 「桌面」 arranged like the desktop.
   const listFences = (w, more = 0) => {
-    const base = { kind: 'virtual', host: null, iconSize: 48, spacing: 'normal', spacingPx: 0, labelLines: 2, layout: 'icons', iconAlign: 'left', sort: 'manual', sortOrder: 'ascending', foldersFirst: false, blendIcons: true, autoHeight: false, locked: false, excludeFromQuickHide: false, hideWhenEmpty: false, expandUpward: false, opacity: 'default', tint: null, tintTitleOnly: false, transparentOnHover: false, titleColor: 'theme', titleSize: 'normal', titleOnHover: 'default', textSize: 'normal', openFoldersInside: false, portal: null, virtualDesktops: [] };
+    const base = { kind: 'virtual', host: null, iconSize: 48, spacing: 'normal', spacingPx: 0, labelLines: 2, layout: 'icons', iconAlign: 'left', sort: 'manual', sortOrder: 'ascending', foldersFirst: false, blendIcons: true, autoHeight: false, locked: false, excludeFromQuickHide: false, hideWhenEmpty: false, expandUpward: false, opacity: 'default', opacityPercent: 63, tintSystemAccent: false, titleFamily: 'theme', titleBarColor: null, tint: null, tintTitleOnly: false, transparentOnHover: false, titleColor: 'theme', titleSize: 'normal', titleOnHover: 'default', textSize: 'normal', openFoldersInside: false, portal: null, virtualDesktops: [] };
     const mk = (id, title, also = {}) => ({ ...base, id, title, hostId: id, ...also });
     w.testState.fences = [
-      mk('a', 'Work', { tabbed: true }), mk('c', 'Apps', { opacity: 'clear', iconSize: 32 }), mk('b', 'Plans', { host: 'Work', hostId: 'a', tabbed: true, layout: 'list' }),
+      mk('a', 'Work', { tabbed: true }), mk('c', 'Apps', { opacity: 'clear', opacityPercent: 34, iconSize: 32 }), mk('b', 'Plans', { host: 'Work', hostId: 'a', tabbed: true, layout: 'list' }),
       mk('d', 'Photos', { tint: 'E74856', titleColor: 'tint', locked: true }), mk('n', 'Todo', { tool: { kind: 'note' } }),
       mk('inbox', '桌面', { kind: 'inbox', desktopLayout: true }),
       ...Array.from({ length: more }, (_, i) => mk('x' + i, 'Extra ' + (i + 1))),
@@ -5030,7 +5036,7 @@ async function runTests() {
     assert(pickedFences(doc).join() === 'a' && bar() === '', 'The page does not open on one fence: ' + pickedFences(doc).join());
     assert(!doc.getElementById('fenceSel').offsetParent && doc.getElementById('fenceListFilter').hidden, 'The drop-down or the filter box shows beside a short list');
     fenceRow(doc, 'c').click(); await settle();
-    assert(pickedFences(doc).join() === 'c' && doc.getElementById('fenceTitle').value === 'Apps' && doc.getElementById('fenceOpacity').value === 'clear', 'A click did not show that fence');
+    assert(pickedFences(doc).join() === 'c' && doc.getElementById('fenceTitle').value === 'Apps' && doc.getElementById('fenceOpacity').value === '34', 'A click did not show that fence');
     assert(doc.getElementById('fenceSel').value === 'c', 'The drop-down of a narrow window is not kept in step');
     assert(lastRing().id === 'c' && lastRing().ids.join() === 'c' && lastRing().scope === 'one', 'Ring: ' + JSON.stringify(lastRing()));
     // A tab alone: its own settings, the note about its window, the ring on the window.
@@ -5053,7 +5059,7 @@ async function runTests() {
     fenceRow(doc, 'c').click(); boxOf('d').click(); await settle();
     assert(pickedFences(doc).join() === 'c,d' && bar() === '同时修改 2 个栅栏：Apps、Photos', 'Two picked: ' + pickedFences(doc).join() + ' | ' + bar());
     assert(!rowShown('title') && !rowShown('autoHeight') && doc.getElementById('fenceLooksAll').classList.contains('scope-hidden') && doc.getElementById('fenceLayoutAll').classList.contains('scope-hidden'), 'A row of one fence shows while two are edited');
-    assert(rowShown('opacity') && rowShown('iconSize') && rowShown('locked'), 'A row that the fences share is missing');
+    assert(rowShown('opacityPercent') && rowShown('iconSize') && rowShown('locked'), 'A row that the fences share is missing');
     assert(lastRing().id === null && lastRing().ids.join() === 'c,d' && lastRing().scope === 'several', 'Ring: ' + JSON.stringify(lastRing()));
     // The tab's box: its window, that is Work and Plans.
     boxOf('b').click(); await settle();
@@ -5082,7 +5088,7 @@ async function runTests() {
     await openList();
     fenceRow(doc, 'c').click(); boxOf('d').click(); await settle();
     const opacity = doc.getElementById('fenceOpacity');
-    assert(opacity.value === '__mixed' && opacity.selectedOptions[0].textContent === '不同设置' && opacity.selectedOptions[0].disabled, 'Opacity clear and default: ' + opacity.value);
+    assert(opacity.getAttribute('aria-valuetext') === '不同设置', 'Opacity clear and default: ' + opacity.value);
     assert(doc.getElementById('fenceTitleSize').value === 'normal' && !rowNote('titleSize'), 'A shared value is not shown as it is');
     assert(rowNote('iconSize') === '不同设置' && rowNote('tint') === '不同设置', 'Slider or swatches do not say 不同设置: ' + rowNote('iconSize') + ' | ' + rowNote('tint'));
     assert([...doc.getElementById('fenceTintSwatches').children].filter(b => b.tabIndex === 0).length === 1, 'No swatch can take the keyboard while the tints differ');
@@ -5099,7 +5105,7 @@ async function runTests() {
     // Back to one fence: nothing of it is left on the rows.
     fenceRow(doc, 'c').click(); await settle();
     assert(!doc.querySelector('#fenceBody .fence-mixed-indicator, #fenceBody option[data-mixed], #fenceBody .toggle.mixed, #fenceBody .scope-hidden'), 'Something of the several fences stayed on the rows of one');
-    assert(opacity.value === 'clear' && lock.getAttribute('role') === 'switch' && lock.getAttribute('aria-checked') === 'false' && doc.getElementById('fenceLabelLines').options[0].textContent === '不显示', 'One fence again: ' + opacity.value);
+    assert(opacity.value === '34' && lock.getAttribute('role') === 'switch' && lock.getAttribute('aria-checked') === 'false' && doc.getElementById('fenceLabelLines').options[0].textContent === '不显示', 'One fence again: ' + opacity.value);
   });
 
   await test('栅栏: 图标融入背景 of a fence is offered only while the setting is on, for one fence and for several, and 应用到所有栅栏 does not copy it (GitHub #222)', async () => {
@@ -5132,18 +5138,18 @@ async function runTests() {
   await test('栅栏: a change of several fences is one setFences with a change per fence, a window\'s option once per window, and 撤销 sets back what each had', async () => {
     await openList();
     fenceRow(doc, 'c').click(); boxOf('d').click(); boxOf('b').click(); await settle();
-    change(doc, 'fenceOpacity', 'solid'); await settle();
+    change(doc, 'fenceOpacity', '100'); await settle();
     let sent = lastBatch();
-    assert(sent.what === 'batch' && JSON.stringify(sent.changes) === JSON.stringify(['a', 'c', 'd'].map(id => ({ id, prop: 'opacity', value: 'solid' }))), 'Opacity for Work with its tab, Apps and Photos: ' + JSON.stringify(sent));
+    assert(sent.what === 'batch' && JSON.stringify(sent.changes) === JSON.stringify(['a', 'c', 'd'].map(id => ({ id, prop: 'opacityPercent', value: 100 }))), 'Opacity for Work with its tab, Apps and Photos: ' + JSON.stringify(sent));
     assert(['a', 'b', 'c', 'd'].every(id => fenceOf(id).opacity === 'solid') && fenceOf('n').opacity === 'default', 'The fences did not take it, or another one did');
     assert(doc.getElementById('toastText').textContent === '已应用到 4 个栅栏' && !doc.getElementById('toastUndo').hidden, 'Notice: ' + doc.getElementById('toastText').textContent);
     doc.getElementById('toastUndo').click(); await settle();
     sent = lastBatch();
-    assert(sent.what === 'batch_undo' && JSON.stringify(sent.changes) === JSON.stringify([{ id: 'a', prop: 'opacity', value: 'default' }, { id: 'c', prop: 'opacity', value: 'clear' }, { id: 'd', prop: 'opacity', value: 'default' }]), 'Undo: ' + JSON.stringify(sent));
+    assert(sent.what === 'batch_undo' && JSON.stringify(sent.changes) === JSON.stringify([{ id: 'a', prop: 'opacityPercent', value: 63 }, { id: 'c', prop: 'opacityPercent', value: 34 }, { id: 'd', prop: 'opacityPercent', value: 63 }]), 'Undo: ' + JSON.stringify(sent));
     assert(fenceOf('c').opacity === 'clear' && fenceOf('a').opacity === 'default' && fenceOf('b').opacity === 'default', 'Undo did not set each fence back');
     // Every edited fence gets the value, also one that has it already: the page's state can be
     // a change behind the program's.
-    change(doc, 'fenceOpacity', 'clear'); await settle();
+    change(doc, 'fenceOpacity', '34'); await settle();
     assert(lastBatch().changes.map(c => c.id).join() === 'a,c,d' && doc.getElementById('toastText').textContent === '已应用到 4 个栅栏', 'Not every edited window was sent the value: ' + JSON.stringify(lastBatch().changes));
     // A title colour of its own is not 撤销's to set back: only one that followed a cleared tint.
     fenceOf('c').tint = '0078D4'; fenceOf('c').titleColor = '000000'; win().testRefresh(); await settle();
@@ -5167,7 +5173,7 @@ async function runTests() {
     assert(undone.filter(p => p === 'foldersFirst=false').length === 4 && undone.filter(p => p === 'sort=manual').length === 4 && undone.indexOf('sort=manual') > undone.lastIndexOf('foldersFirst=false'), 'Undo of 文件夹优先: ' + undone.join());
     // A fence that became a tab of another window meanwhile: 撤销 leaves the window's option
     // alone there, and gives the fence its own option back.
-    change(doc, 'fenceOpacity', 'transparent'); await settle();
+    change(doc, 'fenceOpacity', '0'); await settle();
     fenceOf('c').hostId = 'n'; fenceOf('c').host = 'Todo'; win().testRefresh(); await settle();
     doc.getElementById('toastUndo').click(); await settle();
     assert(lastBatch().what === 'batch_undo' && !lastBatch().changes.some(c => c.id === 'c') && lastBatch().changes.some(c => c.id === 'd'), 'Undo of a window\'s option after a merge: ' + JSON.stringify(lastBatch().changes));
@@ -5204,8 +5210,8 @@ async function runTests() {
     assert(lastBatch().what === 'batch_undo' && !fenceOf('c').hideWhenEmpty && fenceOf('c').locked, 'Undo set back more than the last change');
     // 「桌面」 arranged like the desktop has no plate and no view, and has the switches.
     fenceRow(doc, 'inbox').click(); boxOf('c').click(); await settle();
-    assert(rowNote('opacity') === '' && rowShown('excludeFromQuickHide'), 'With the desktop-like 「桌面」: ' + rowNote('opacity'));
-    change(doc, 'fenceOpacity', 'solid'); await settle();
+    assert(rowNote('opacityPercent') === '' && rowShown('excludeFromQuickHide'), 'With the desktop-like 「桌面」: ' + rowNote('opacityPercent'));
+    change(doc, 'fenceOpacity', '100'); await settle();
     assert(lastBatch().changes.map(c => c.id).join() === 'c', 'The desktop-like 「桌面」 took a look: ' + JSON.stringify(lastBatch().changes));
     doc.querySelector('[data-fence=excludeFromQuickHide]').click(); await settle();
     assert(lastBatch().changes.map(c => c.id).sort().join() === 'c,inbox', '双击桌面隐藏时保留: ' + JSON.stringify(lastBatch().changes));
@@ -5348,7 +5354,7 @@ async function runTests() {
       const sel = doc.getElementById('fenceSel'), all = doc.getElementById('fenceAllBtn');
       assert(!doc.getElementById('fenceList').offsetParent && sel.offsetParent && all.offsetParent, 'Narrow: the list shows, or the drop-down does not');
       assert(sel.selectedOptions[0].textContent === '2 个栅栏' && sel.selectedOptions[0].disabled && bar() === '同时修改 2 个栅栏：Apps、Photos', 'Several picked, narrow: ' + sel.selectedOptions[0].textContent + ' | ' + bar());
-      const card = cardOf('opacity'), body = doc.getElementById('fenceBody').getBoundingClientRect();
+      const card = cardOf('opacityPercent'), body = doc.getElementById('fenceBody').getBoundingClientRect();
       assert(Math.abs(card.getBoundingClientRect().width - body.width) < 2 && body.width > 440, 'Narrow: the rows do not have the page\'s width: ' + Math.round(body.width));
       change(doc, 'fenceSel', 'a'); await settle();
       assert(sel.value === 'a' && bar() === '' && doc.getElementById('fenceTitle').value === 'Work' && sel.options.length === 6, 'The drop-down did not pick one fence: ' + sel.value);
@@ -5373,7 +5379,7 @@ async function runTests() {
       key(box, 'Enter', 13); await settle();
     };
     await find('不透明', '不透明度');
-    assert(pickedFences(doc).join() === 'c,d' && cardOf('opacity').classList.contains('found'), 'A shared row ended the pick: ' + pickedFences(doc).join());
+    assert(pickedFences(doc).join() === 'c,d' && cardOf('opacityPercent').classList.contains('found'), 'A shared row ended the pick: ' + pickedFences(doc).join());
     await find('栅栏名称', '栅栏名称');
     assert(pickedFences(doc).join() === 'c' && rowShown('title') && cardOf('title').classList.contains('found') && doc.activeElement.id === 'fenceTitle', 'A row of one fence: picked ' + pickedFences(doc).join());
     // Tool fences only have no row of 布局: 查找设置 does not offer one.
@@ -5414,7 +5420,7 @@ async function runTests() {
     await openList();
     fenceRow(doc, 'c').click(); fenceRow(doc, 'all').click(); await settle();
     // 排序方式: every fence that holds icons, 「桌面」 among them; the note is left out and the row says so.
-    assert(rowNote('sort') === '只用于其中 5 个' && rowNote('opacity') === '', 'The counts with 「桌面」 and a note among all: ' + rowNote('sort') + ' | ' + rowNote('opacity'));
+    assert(rowNote('sort') === '只用于其中 5 个' && rowNote('opacityPercent') === '不同设置', 'The counts with 「桌面」 and a note among all: ' + rowNote('sort') + ' | ' + rowNote('opacityPercent'));
     change(doc, 'fenceSort', 'name'); await settle();
     assert(lastBatch().changes.map(c => c.id).join() === 'a,c,b,d,inbox' && fenceOf('inbox').sort === 'name' && doc.getElementById('toastText').textContent === '已应用到 5 个栅栏', '排序方式 for all fences: ' + JSON.stringify(lastBatch().changes));
     doc.getElementById('toastUndo').click(); await settle();
@@ -5427,7 +5433,7 @@ async function runTests() {
     slide('fenceSpacing', '16'); release('fenceSpacing'); await settle();
     assert(lastBatch().changes.some(c => c.id === 'inbox' && c.prop === 'spacingPx' && c.value === 16), '图标间距 for all fences: ' + JSON.stringify(lastBatch().changes));
     // Its look and its view: not sent, and not counted.
-    change(doc, 'fenceOpacity', 'solid'); await settle();
+    change(doc, 'fenceOpacity', '100'); await settle();
     assert(!lastBatch().changes.some(c => c.id === 'inbox') && lastBatch().changes.length === 4, '不透明度 reached 「桌面」: ' + JSON.stringify(lastBatch().changes));
     change(doc, 'fenceLayout', 'list'); await settle();
     assert(!lastBatch().changes.some(c => c.id === 'inbox') && fenceOf('inbox').layout === 'icons', '视图 reached 「桌面」: ' + JSON.stringify(lastBatch().changes));
@@ -5435,13 +5441,145 @@ async function runTests() {
     assert(!lastBatch().changes.some(c => c.id === 'inbox'), '排序方向 reached 「桌面」: ' + JSON.stringify(lastBatch().changes));
     // 「桌面」 and one fence by the check boxes: the same.
     fenceRow(doc, 'inbox').click(); boxOf('d').click(); await settle();
-    assert(rowShown('iconSize') && rowShown('sort') && rowNote('iconSize') === '' && rowShown('opacity'), 'Rows for 「桌面」 and one fence: ' + rowNote('iconSize'));
+    assert(rowShown('iconSize') && rowShown('sort') && rowNote('iconSize') === '' && rowShown('opacityPercent'), 'Rows for 「桌面」 and one fence: ' + rowNote('iconSize'));
     slide('fenceIconSize', '32'); release('fenceIconSize'); await settle();
     assert(lastBatch().changes.map(c => c.id + '=' + c.value).sort().join() === 'd=32,inbox=32', '图标大小 for 「桌面」 and one fence: ' + JSON.stringify(lastBatch().changes));
     // 「桌面」 shown as an ordinary fence (像桌面一样排列 off) takes everything.
     fenceOf('inbox').desktopLayout = false; win().testRefresh(); await settle();
-    change(doc, 'fenceOpacity', 'clear'); await settle();
+    change(doc, 'fenceOpacity', '34'); await settle();
     assert(lastBatch().changes.map(c => c.id).sort().join() === 'd,inbox', '不透明度 for 「桌面」 shown as an ordinary fence: ' + JSON.stringify(lastBatch().changes));
+  });
+
+  await test('WinRust enhanced fence controls: independent count, continuous opacity, accent, font and custom colors', async () => {
+    doc = await reset();
+    doc.querySelector('[data-page=general]').click();
+    const count = doc.querySelector('[data-bind="rollUp.hideRolledCount"]');
+    const oldChevron = !!current().settings.rollUp.hideCountAndChevron;
+    count.click(); await settle();
+    assert(current().settings.rollUp.hideRolledCount === true && !!current().settings.rollUp.hideCountAndChevron === oldChevron, 'Count switched independently');
+    doc.querySelector('[data-page=fences]').click();
+    pickFence(doc, 'fence-a'); await settle();
+    const opacity = doc.getElementById('fenceOpacity');
+    assert(opacity.type === 'range' && opacity.min === '0' && opacity.max === '100', 'Opacity range');
+    change(doc, 'fenceOpacity', '42'); await settle();
+    assert(current().fences.find(f => f.id === 'fence-a').opacityPercent === 42 && opacity.value === '42', 'Arbitrary percentage persisted');
+    doc.querySelector('[data-fence="tintSystemAccent"]').click(); await settle();
+    assert(current().fences.find(f => f.id === 'fence-a').tintSystemAccent === true, 'System accent switch posted');
+    change(doc, 'fenceTitleFamily', 'microsoftYahei'); await settle();
+    assert(current().fences.find(f => f.id === 'fence-a').titleFamily === 'microsoftYahei', 'Title family posted');
+    change(doc, 'fenceTitleCustomColor', '#123456'); await settle();
+    change(doc, 'fenceTitleBarColor', '#abcdef'); await settle();
+    const fence = current().fences.find(f => f.id === 'fence-a');
+    assert(fence.titleColor === '123456' && fence.titleBarColor === 'ABCDEF', 'Separate title and bar colors');
+    doc.getElementById('fenceTitleBarReset').click(); await settle();
+    assert(fence.titleBarColor === null, 'Title bar reset');
+  });
+
+  await test('Unified title color row: presets and custom RGB share one persisted setting', async () => {
+    doc = await reset();
+    doc.querySelector('[data-page=fences]').click();
+    pickFence(doc, 'portal'); await settle();
+    const select = doc.getElementById('fenceTitleColor'), picker = doc.getElementById('fenceTitleCustomColor');
+    const fence = id => current().fences.find(f => f.id === id);
+    assert(select.closest('.card') === picker.closest('.card'), 'Preset and custom picker must share one row');
+    assert(select.value === 'ABCDEF' && picker.value === '#abcdef' && !select.querySelector('[value=tint]').disabled, 'Saved color is reflected in both controls');
+    change(doc, 'fenceTitleColor', 'black'); await settle();
+    assert(fence('portal').titleColor === 'black' && picker.value === '#000000', 'Black preset persisted and reflected');
+    change(doc, 'fenceTitleColor', 'white'); await settle();
+    assert(fence('portal').titleColor === 'white' && picker.value === '#ffffff', 'White preset persisted and reflected');
+    change(doc, 'fenceTitleColor', 'tint'); await settle();
+    assert(fence('portal').titleColor === 'tint' && picker.value === '#123456', 'Tint preset shows actual fence tint');
+    const oldBar = fence('portal').titleBarColor;
+    change(doc, 'fenceTitleCustomColor', '#2468ac'); await settle();
+    assert(fence('portal').titleColor === '2468AC' && select.value === '2468AC' && picker.value === '#2468ac', 'Custom color persisted, selected and reflected');
+    assert(fence('portal').titleBarColor === oldBar, 'Title color does not modify header background');
+    assert([...select.options].filter(o => o.dataset.custom).length === 1, 'Only current custom option is retained');
+    pickFence(doc, 'fence-a'); await settle(); pickFence(doc, 'portal'); await settle();
+    assert(select.value === '2468AC' && picker.value === '#2468ac', 'Both controls restore the saved custom color after switching fences');
+    change(doc, 'fenceTitleColor', 'theme'); await settle();
+    assert(fence('portal').titleColor === 'theme' && select.value === 'theme' && !select.querySelector('[data-custom]'), 'Theme reset works after a custom color');
+    doc.getElementById('fenceAllBtn').click(); await settle();
+    const messages = frame.contentWindow.testMessages;
+    const before = messages.length;
+    change(doc, 'fenceTitleCustomColor', '#ca5317'); await settle();
+    const sent = messages.slice(before).filter(m => m.type === 'setFence' || m.type === 'setFences');
+    assert(sent.length === 1 && sent[0].type === 'setFences' && sent[0].changes.length > 1, 'Combined custom color picker follows multi-fence mode rather than editing only one');
+    assert(sent[0].changes.every(c => c.prop === 'titleColor' && c.value === 'CA5317' && fence(c.id).titleColor === 'CA5317'), 'Custom RGB persisted to every selected eligible fence');
+  });
+
+  await test('Collapsed title darken switch and strength persist independently', async () => {
+    doc = await reset();
+    doc.querySelector('[data-page=fences]').click();
+    pickFence(doc, 'fence-a'); await settle();
+    const toggle = doc.querySelector('[data-fence="darkenRolledTitle"]');
+    const level = doc.getElementById('fenceRolledTitleDarkness');
+    const fence = id => current().fences.find(f => f.id === id);
+    assert(toggle.getAttribute('aria-checked') === 'true', 'Legacy defaults to enabled');
+    assert(level.min === '0' && level.max === '100' && level.value === '30', 'Default strength 30 percent');
+    change(doc, 'fenceRolledTitleDarkness', '76'); await settle();
+    assert(fence('fence-a').rolledTitleDarkness === 76 && level.value === '76', 'Arbitrary strength applied');
+    toggle.click(); await settle();
+    assert(fence('fence-a').darkenRolledTitle === false && fence('fence-a').rolledTitleDarkness === 76, 'Off remembers strength');
+    pickFence(doc, 'portal'); await settle();
+    assert(toggle.getAttribute('aria-checked') === 'true' && level.value === '30', 'Per fence defaults independent');
+    pickFence(doc, 'fence-a'); await settle();
+    assert(toggle.getAttribute('aria-checked') === 'false' && level.value === '76', 'Selection restores settings');
+    toggle.click(); await settle();
+    assert(fence('fence-a').darkenRolledTitle === true && level.value === '76', 'Re-enable keeps strength');
+    const prior = fence('fence-a').opacityPercent;
+    change(doc, 'fenceRolledTitleDarkness', '0'); await settle();
+    assert(fence('fence-a').rolledTitleDarkness === 0 && fence('fence-a').opacityPercent === prior, 'Zero does not modify body opacity');
+    change(doc, 'fenceRolledTitleDarkness', '100'); await settle();
+    assert(fence('fence-a').rolledTitleDarkness === 100, 'Full strength supported');
+  });
+
+  await test('Single-source title typography and title-only apply-all', async () => {
+    doc = await reset();
+    doc.querySelector('[data-page=general]').click();
+    assert(doc.getElementById('fontFamily') && !doc.getElementById('titleFontFamily') && !doc.querySelector('[data-bind=titleTextColor]'), 'Only icon typography in General');
+    change(doc, 'fontFamily', 'Arial'); await settle();
+    const labelColor = doc.querySelector('[data-bind=labelColor]');
+    labelColor.value = 'white'; labelColor.dispatchEvent(new frame.contentWindow.Event('change', {bubbles:true})); await settle();
+    doc.querySelector('[data-page=fences]').click();
+    pickFence(doc, 'fence-a'); await settle();
+    change(doc, 'fenceTitleFamily', 'microsoftYahei'); await settle();
+    change(doc, 'fenceTitleCustomColor', '#123456'); await settle();
+    change(doc, 'fenceTitleBarColor', '#abcdef'); await settle();
+    change(doc, 'fenceTitleSize', 'large'); await settle();
+    assert(current().settings.font === 'Arial' && current().settings.labelColor === 'white', 'Per-fence title changes leave icon settings alone');
+    doc.getElementById('fenceTitleAllBtn').click(); await settle();
+    const batch = frame.contentWindow.testMessages.filter(m => m.type === 'setFences').at(-1);
+    assert(batch?.changes.length > 0 && batch.changes.every(c => ['titleColor', 'titleSize', 'titleFamily', 'titleBarColor', 'darkenRolledTitle', 'rolledTitleDarkness'].includes(c.prop)), 'Title-only apply-all excludes tint, opacity and icon settings');
+  });
+
+
+  await test('WinRust title picker lists installed Windows font families', async () => {
+    doc = await reset();
+    doc.querySelector('[data-page=fences]').click();
+    pickFence(doc, 'fence-a'); await settle();
+    const sel = doc.getElementById('fenceTitleFamily');
+    assert([...sel.options].some(o => o.value === 'font:Malgun Gothic' && o.textContent === 'Malgun Gothic'), 'Installed fonts beyond presets are available');
+    assert([...sel.options].some(o => o.value === 'microsoftYahei'), 'Legacy selected fonts preserved');
+    change(doc, 'fenceTitleFamily', 'font:Malgun Gothic'); await settle();
+    let fence = current().fences.find(f => f.id === 'fence-a');
+    assert(fence.titleFamily === 'font:Malgun Gothic' && sel.value === fence.titleFamily, 'Custom title font persisted and reflected');
+    pickFence(doc, 'portal'); await settle(); pickFence(doc, 'fence-a'); await settle();
+    assert(sel.value === 'font:Malgun Gothic', 'Font stays selected after switching fences');
+  });
+
+  await test('Top dock switch reflects current state and can undock', async () => {
+    doc = await reset();
+    doc.querySelector('[data-page=fences]').click();
+    pickFence(doc, 'fence-a'); await settle();
+    const toggle = doc.getElementById('fenceDock');
+    assert(toggle.getAttribute('role') === 'switch' && toggle.getAttribute('aria-checked') === 'false', 'Off state shown');
+    toggle.click(); await settle();
+    assert(toggle.getAttribute('aria-checked') === 'true' && current().fences.find(f => f.id === 'fence-a').dockTop === true, 'On state and command');
+    toggle.click(); await settle();
+    assert(toggle.getAttribute('aria-checked') === 'false' && current().fences.find(f => f.id === 'fence-a').dockTop === false, 'Off action and state');
+    current().fences.find(f => f.id === 'fence-a').dockTop = true;
+    frame.contentWindow.testRefresh(); await settle();
+    assert(toggle.getAttribute('aria-checked') === 'true', 'External geometry updates reflect on switch');
   });
 
   document.getElementById('summary').textContent = `${passed} passed; ${failed} failed`;

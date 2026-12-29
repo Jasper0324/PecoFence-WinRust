@@ -1,3 +1,4 @@
+// Modified for the unofficial PecoFence-WinRust compatibility edition (2026-12-30).
 //! Tab strip layout, pill slides / settle, tab drag reorder, merge gap, torn-off (remote) drag cancel and the tab-switch content cross-fade.
 
 use super::*;
@@ -777,6 +778,7 @@ impl FenceViewState {
     /// tab draws it) with its row's insets, a colour dot's and a folder glyph's room, 96 to 160
     /// DIPs and at most 45 % of the expanded fence, so the items keep their room.
     pub(super) fn measure_rail_w(&self) -> f32 {
+        let _font_scope = self.chrome.select_title_family(self.style.title_family);
         if !self.tabs_on_rail() {
             return 0.0;
         }
@@ -1045,6 +1047,7 @@ impl FenceViewState {
     /// (`strip_end_with_handle`), then the item count, the lock glyph and the chevron where they
     /// show; never wider than the fence opens to.
     pub(super) fn compact_w_px(&self) -> i32 {
+        let _font_scope = self.chrome.select_title_family(self.style.title_family);
         let hide = self.behavior.hide_count_and_chevron.get();
         let count = if hide || !self.shows_rolled_count() {
             0.0
@@ -1157,6 +1160,7 @@ impl FenceViewState {
     /// measured. The cache also tracks title size, folder glyph, the theme's control padding
     /// and the badge.
     pub(super) fn tab_natural_widths(&self) -> Vec<f32> {
+        let _font_scope = self.chrome.select_title_family(self.style.title_family);
         if self.tabs_on_rail() {
             return vec![RAIL_ROW_H; self.tabs.len()];
         }

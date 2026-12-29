@@ -1,3 +1,4 @@
+// Modified for the unofficial PecoFence-WinRust compatibility edition (2026-12-30).
 //! Cached Liquid Glass optics over the monitor wallpaper.
 //!
 //! The GPU plate (`displacement_field`, evaluated by `gpu_glass`) follows kube.io's model:
@@ -22,19 +23,21 @@ pub fn draw_reflection(
     height: f32,
     hover: f32,
     opacity: f32,
+    plate_a: f32,
 ) -> Result<()> {
     let radius = theme.corner_radius.min(width.min(height) * 0.5).max(0.0);
-    let light = 0.85 + 0.15 * opacity.min(1.0) + hover.clamp(0.0, 1.0) * 0.18;
+    let light = (0.85 + 0.15 * opacity.min(1.0) + hover.clamp(0.0, 1.0) * 0.18) * plate_a;
     let white = ColorF::new(1.0, 1.0, 1.0, 1.0);
     let clear = ColorF::TRANSPARENT;
     let wash = session.create_linear_gradient(
         Vector2::new(0.0, 0.0),
         Vector2::new(width * 0.3, height.max(1.0)),
         &[
-            GradientStop::new(0.0, with_alpha(white, 0.018 * light)),
-            GradientStop::new(0.18, clear),
-            GradientStop::new(0.88, clear),
-            GradientStop::new(1.0, with_alpha(white, 0.008)),
+            GradientStop::new(0.0, with_alpha(white, 0.095 * light)),
+            GradientStop::new(0.19, with_alpha(white, 0.018 * light)),
+            GradientStop::new(0.52, clear),
+            GradientStop::new(0.86, clear),
+            GradientStop::new(1.0, with_alpha(white, 0.055 * light)),
         ],
     )?;
     session.fill_rounded_rect(
@@ -44,7 +47,7 @@ pub fn draw_reflection(
     let hair = 1.0 / scale.max(0.5);
     // Broad reflections are part of the continuous optical surface below. Keep the
     // sharp outer reflection here, without a second closed contour inside the plate.
-    for (inset, alpha) in [(0.5 * hair, 1.0), (1.5 * hair, 0.24)] {
+    for (inset, alpha) in [(0.5 * hair, 0.92), (1.5 * hair, 0.36), (2.5 * hair, 0.12)] {
         if width <= inset * 2.0 || height <= inset * 2.0 {
             continue;
         }
@@ -53,9 +56,10 @@ pub fn draw_reflection(
             Vector2::new(width * 0.7, height.max(1.0)),
             &[
                 GradientStop::new(0.0, with_alpha(theme.glass_rim_top, alpha * light)),
-                GradientStop::new(0.34, with_alpha(white, alpha * 0.12)),
-                GradientStop::new(0.64, ColorF::new(0.1, 0.12, 0.15, alpha * 0.18)),
-                GradientStop::new(1.0, with_alpha(white, alpha * 0.65)),
+                GradientStop::new(0.29, with_alpha(white, alpha * light * 0.30)),
+                GradientStop::new(0.56, ColorF::new(0.10, 0.12, 0.15, alpha * light * 0.22)),
+                GradientStop::new(0.79, with_alpha(white, alpha * light * 0.23)),
+                GradientStop::new(1.0, with_alpha(white, alpha * light * 0.86)),
             ],
         )?;
         session.draw_rounded_rect(

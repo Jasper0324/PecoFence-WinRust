@@ -1,3 +1,4 @@
+// Modified for the unofficial PecoFence-WinRust compatibility edition (2026-12-30).
 //! A fence docked at the left or right edge of the screen (停靠到屏幕两侧). Rolled up, its window
 //! is a strip with the fence's name at that edge. Open, it stands beside the strips, and a small
 //! window of its own (`StandIn`) keeps its strip among them. Everything else of a rolled fence
@@ -145,6 +146,7 @@ impl FenceViewState {
 
     /// Width and height of the strip (px): as high as the name needs.
     pub(super) fn strip_px(&self) -> (i32, i32) {
+        let _font_scope = self.chrome.select_title_family(self.style.title_family);
         let h = self.chrome.strip_height(self.strip_name());
         (self.px(DOCK_STRIP_W), self.px(h))
     }
@@ -246,7 +248,7 @@ impl FenceViewState {
         };
         let (at, style) = (self.strip_rect(), self.strip_style());
         let theme = self.strip_theme.unwrap_or_else(|| {
-            (self.material_foreground()).with_label_color(self.behavior.label_color.get())
+            self.material_foreground()
         });
         let look = (
             self.strip_name().to_string(),
@@ -385,7 +387,7 @@ impl FenceViewState {
             false if hands_over => (HAND_OVER, Curve::Linear),
             true => ((slide / 2).max(motion::FASTER), Curve::Smooth),
             false if self.theme.liquid_glass => (slide, Curve::Smooth),
-            false => (slide, Curve::Decelerate),
+            false => (slide, Curve::PointToPoint),
         };
         tracing::debug!(
             fence = %self.fence_id,
@@ -587,7 +589,7 @@ impl FrameHandle {
             let at_once = v.dock_takes.is_some();
             v.slide(false, if at_once { Duration::ZERO } else { dur }, curve);
             if v.peeking {
-                window::set_timer(self.hwnd, TIMER_PEEK_CLOSE, PEEK_CLOSE_MS);
+                window::set_timer(self.hwnd, TIMER_PEEK_CLOSE, v.peek_close_wait_ms());
                 // (Above a window all strips of the edge come with it, not before.)
                 if !at_once {
                     v.hover_opens();

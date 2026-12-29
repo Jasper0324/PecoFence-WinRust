@@ -1,3 +1,4 @@
+// Modified for the unofficial PecoFence-WinRust compatibility edition (2026-12-30).
 //! Custom themes: a JSON file in the configuration's `themes` folder that starts from Fluent
 //! or Liquid Glass and replaces some of its values. Keys at the top level apply to both
 //! colour modes; the same keys inside `light` or `dark` apply to that mode and win. Fonts are
@@ -421,7 +422,7 @@ mod tests {
         for theme in [light, dark] {
             assert_eq!(theme.material.blur_sigma_dip, 6.0);
             assert_eq!(theme.lens.refraction, 0.9);
-            assert_eq!(theme.lens.rim_light, 1.0);
+            assert_eq!(theme.lens.rim_light, 1.30);
         }
         assert_eq!(light.text_primary, ColorF::from_rgba8(0, 0, 0, 0xFF));
         assert_eq!(

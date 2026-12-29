@@ -1,3 +1,4 @@
+// Modified for the unofficial PecoFence-WinRust compatibility edition (2026-12-30).
 //! Result shapes. Enumerations that the settings page already exposes as strings (`opacity`,
 //! `layout`, `sort`, …) stay strings here, so `fence get` output can be fed straight back into
 //! `fence set`.
@@ -167,6 +168,10 @@ pub struct ScriptDto {
     pub running: bool,
 }
 
+fn default_rolled_title_darkness() -> u8 {
+    pecofence_core::DEFAULT_ROLLED_TITLE_DARKNESS
+}
+
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
 #[cfg_attr(feature = "describe", derive(schemars::JsonSchema))]
 #[serde(rename_all = "camelCase")]
@@ -222,6 +227,8 @@ pub struct FenceDto {
     /// `windowRect` is what shows.
     #[serde(default)]
     pub dock: Option<pecofence_core::HorizontalAnchor>,
+    #[serde(default)]
+    pub dock_top: bool,
     /// The bottom edge is the one that stays put: an `expandUpward` fence that opened upward,
     /// or rolled up with its title row at the bottom of `rect` (`fence resize` keeps it).
     #[serde(default)]
@@ -276,6 +283,16 @@ pub struct FenceDto {
     pub title_color: String,
     /// `small` | `normal` | `large` | `extraLarge`.
     pub title_size: String,
+    /// Per-window title family, "theme" for the original font.
+    #[serde(default)]
+    pub title_family: String,
+    /// Independent header tint, or null to use the normal glass.
+    #[serde(default)]
+    pub title_bar_color: Option<String>,
+    #[serde(default = "super::default_true")]
+    pub darken_rolled_title: bool,
+    #[serde(default = "default_rolled_title_darkness")]
+    pub rolled_title_darkness: u8,
     /// 文字大小 of a note or script fence: `small` | `normal` | `large` | `extraLarge`
     /// (`normal` for other fences; a clock's text follows the fence size).
     #[serde(default)]

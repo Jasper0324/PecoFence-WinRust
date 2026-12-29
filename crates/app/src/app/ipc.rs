@@ -1,3 +1,4 @@
+// Modified for the unofficial PecoFence-WinRust compatibility edition (2026-12-30).
 //! UI-thread half of the CLI IPC (`pecofence-cli`): drains the requests the pipe threads queued
 //! (`ipc_server.rs`), runs each `Method` against the `App` exactly like a queued `Command`,
 //! saves the configuration, and hands the reply back to the waiting connection thread.
@@ -1930,6 +1931,7 @@ impl App {
             expand_upward: host.expand_upward,
             raise_on_hover: host.raise_on_hover,
             dock: host.dock,
+            dock_top: self.is_top_docked(host.id),
             bottom_anchored: host.bottom_anchored,
             item_count: self.state.unsorted_held_items_of(f).count(),
             tab_host: f.tab_host,
@@ -1964,6 +1966,10 @@ impl App {
                 .map(|t| with_hash(t.to_string())),
             title_color: with_hash(text("titleColor")),
             title_size: text("titleSize"),
+            title_family: text("titleFamily"),
+            title_bar_color: opts.get("titleBarColor").and_then(Value::as_str).map(|t| with_hash(t.to_string())),
+            darken_rolled_title: opts.get("darkenRolledTitle").and_then(Value::as_bool).unwrap_or(true),
+            rolled_title_darkness: opts.get("rolledTitleDarkness").and_then(Value::as_u64).unwrap_or(30).min(100) as u8,
             text_size: text("textSize"),
             title_on_hover: text("titleOnHover"),
             transparent_on_hover: flag("transparentOnHover"),

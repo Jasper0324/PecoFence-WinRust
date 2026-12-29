@@ -1,7 +1,9 @@
+// Modified for the unofficial PecoFence-WinRust compatibility edition (2026-12-30).
 //! PecoFence — open-source Fences-style desktop organizer for Windows 11.
 // GUI subsystem: no console window when launched from Explorer. Logs go to a file (see
 // `init_logging`).
 #![windows_subsystem = "windows"]
+#![recursion_limit = "256"]
 
 mod anchor;
 mod app;
@@ -134,7 +136,7 @@ fn parse_args() -> app::Args {
         dark: has("--dark"),
         wallpaper_override: value("--wallpaper"),
         portable: has("--portable") || state::portable_marker().is_some(),
-        no_hide_icons: has("--no-hide-icons"),
+        no_hide_icons: has("--no-hide-icons") || pecofence_platform::desktop::winrust_compat_requested(),
         exit_after_ms: value("--exit-after").and_then(|v| v.parse().ok()),
         dump_stats: has("--dump-stats"),
         open_settings: has(pecofence_core::second_start::OPEN_SETTINGS_ARG),
@@ -398,6 +400,21 @@ impl Drop for LogWritten {
 }
 
 fn main() -> Result<()> {
+    // The installed WinRust edition carries a local marker beside its exe. A double-click,
+    // startup registration, and shell-menu launch must all select the same portable instance.
+    // Explicit test instances remain separate. The stock/other portable copy is unaffected.
+    let winrust_edition = std::env::current_exe().ok()
+        .and_then(|exe| exe.parent().map(|p| p.join(".winrust")))
+        .is_some_and(|p| p.is_file());
+    if winrust_edition {
+        // SAFETY: at the beginning of main, before starting any other application thread.
+        unsafe {
+            std::env::set_var("PECOFENCE_WINRUST_COMPAT", "1");
+            if pecofence_core::brand::var("PECOFENCE_INSTANCE").ok().is_none_or(|n| n.trim().is_empty()) {
+                std::env::set_var("PECOFENCE_INSTANCE", "winrust-enhanced");
+            }
+        }
+    }
     // Set by the watchdog when it starts PecoFence again after a crash (the exit code). Taken
     // out of the environment at once, so programs started from here (an update's setup) do not
     // inherit it.

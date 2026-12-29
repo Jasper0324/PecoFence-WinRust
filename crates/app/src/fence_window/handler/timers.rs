@@ -1,3 +1,4 @@
+// Modified for the unofficial PecoFence-WinRust compatibility edition (2026-12-30).
 //! WM_TIMER arms (one per TIMER_* id) and the menu-loop bracket that gates the peek timers.
 
 use super::*;
@@ -341,11 +342,11 @@ pub(super) fn on_timer_peek_open(
     {
         let mut guard = view.borrow_mut();
         if let Some(v) = guard.as_mut()
-            && !v.retired
-            && v.rolled_up
-            && !v.peeking
-            && v.roll_anim.is_none()
+            && v.can_pointer_hover_open()
             && v.title_hover
+            && h.behavior.hover_peek.get()
+            && !h.behavior.click_to_expand.get()
+            && !h.menu_open.get()
         {
             // Under a fence opened on top of it: that one's peek ends first, then this opens.
             if v.covered_faded {
@@ -661,7 +662,7 @@ fn set_idle_menu(view: &ViewCell, open: bool) {
 
 pub(super) fn on_exitmenuloop(
     h: &HandlerCtx,
-    hwnd: HWND,
+    _hwnd: HWND,
     _wparam: usize,
     _lparam: isize,
 ) -> Option<isize> {
@@ -672,13 +673,10 @@ pub(super) fn on_exitmenuloop(
     set_idle_menu(view, false);
     // The popup was part of the peeked fence: its close countdown starts
     // now, not while the menu was up (WM_MOUSEMOVE inside still cancels).
-    let peeking = view
-        .try_borrow()
-        .ok()
-        .is_some_and(|g| g.as_ref().is_some_and(|v| v.peeking));
-    if peeking {
-        window::kill_timer(hwnd, TIMER_PEEK_CLOSE);
-        window::set_timer(hwnd, TIMER_PEEK_CLOSE, PEEK_CLOSE_MS);
+    if let Ok(guard) = view.try_borrow()
+        && let Some(v) = guard.as_ref()
+    {
+        v.resume_peek_close();
     }
     None
 }
@@ -696,8 +694,15 @@ pub(super) fn on_timer_peek_close(
         ..
     } = h;
     window::kill_timer(hwnd, TIMER_PEEK_CLOSE);
-    if in_size_move.get() || window::key_down(msg::VK_LBUTTON) {
-        // Never roll up under the user's hands (resize/drag in progress).
+    // On an edge hover this is also the short polling interval for a pointer on the side
+    // stand-in, which receives no mouse-leave messages on behalf of the fence.
+    let wait = view
+        .try_borrow()
+        .ok()
+        .and_then(|g| g.as_ref().map(|v| v.peek_close_wait_ms()))
+        .unwrap_or(PEEK_CLOSE_MS);
+    if in_size_move.get() || window::key_down(msg::VK_LBUTTON) || window::get_capture() == hwnd {
+        // Never roll up under the user's hands (resize/drag/scrollbar manipulation).
         window::set_timer(hwnd, TIMER_PEEK_CLOSE, PEEK_CLOSE_MS);
         return Some(0);
     }
@@ -725,7 +730,7 @@ pub(super) fn on_timer_peek_close(
         || h.behavior.holds_open(hwnd, pt)
         || (view.borrow().as_ref()).is_some_and(|v| v.on_stand_in(pt));
     if inside || popup {
-        window::set_timer(hwnd, TIMER_PEEK_CLOSE, PEEK_CLOSE_MS);
+        window::set_timer(hwnd, TIMER_PEEK_CLOSE, if popup { PEEK_CLOSE_MS } else { wait });
         return Some(0);
     }
     {
@@ -733,7 +738,7 @@ pub(super) fn on_timer_peek_close(
         if let Some(v) = guard.as_mut()
             && !v.retired
             && v.peeking
-            && v.roll_anim.is_none()
+            && (v.roll_anim.is_none() || v.can_reverse_pointer_open())
             && v.drag.is_none()
             && !v.ole_drag
             && v.marquee.is_none()
@@ -742,11 +747,11 @@ pub(super) fn on_timer_peek_close(
             v.start_roll_anim(true);
         } else if let Some(v) = guard.as_mut()
             && v.peeking
-            && v.roll_anim.is_some()
+            && !v.retired
         {
-            // Still opening (a docked fence can take longer than this countdown): asked again.
-            // It stayed open until the pointer had come and gone once more.
-            window::set_timer(hwnd, TIMER_PEEK_CLOSE, PEEK_CLOSE_MS);
+            // Side docks still have to finish the strip handover. Dragging and captures
+            // likewise keep the fence open; try again once the interaction settles.
+            window::set_timer(hwnd, TIMER_PEEK_CLOSE, wait);
         }
     }
     Some(0)

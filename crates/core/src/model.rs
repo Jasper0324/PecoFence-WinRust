@@ -1,3 +1,4 @@
+// Modified for the unofficial PecoFence-WinRust compatibility edition (2026-12-30).
 //! Persistent data model (plan §7). Pure data + serde; no Windows types.
 
 use crate::geometry::{WorkArea, monitor_model};
@@ -1058,6 +1059,9 @@ pub struct RollUpSettings {
     /// Double-clicking the title and the fence menu still roll the fence up and down.
     #[serde(default)]
     pub hide_count_and_chevron: bool,
+    /// Hide the item count while retaining the expand/collapse chevron.
+    #[serde(default)]
+    pub hide_rolled_count: bool,
     /// A rolled fence is only as wide as its title row needs (its name or its tabs, with the
     /// count and chevron), and opens to its own width again (GitHub #242).
     #[serde(default)]
@@ -1082,6 +1086,7 @@ impl Default for RollUpSettings {
             push_neighbors: true,
             switch_tab_on_hover: true,
             hide_count_and_chevron: false,
+            hide_rolled_count: false,
             compact_rolled: false,
         }
     }
@@ -1480,6 +1485,9 @@ pub enum IconAlign {
 pub struct AppearanceOverride {
     /// Colour wash over the glass (Fences per-fence colour).
     pub tint_rgb: Option<[u8; 3]>,
+    /// Use the current Windows accent, dynamically, instead of the saved colour.
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub tint_system_accent: bool,
     /// Glass opacity multiplier (None = 1): 0.55 更透明, 1.6 更厚实, 0 全透明 — no plate at all
     /// until the pointer is over the fence.
     pub opacity: Option<f32>,
@@ -1489,6 +1497,19 @@ pub struct AppearanceOverride {
     pub title_rgb: Option<[u8; 3]>,
     #[serde(default)]
     pub title_size: Option<TitleSize>,
+    /// Title face of this window, including its tab captions.
+    #[serde(default, skip_serializing_if = "TitleFamily::is_theme")]
+    #[cfg_attr(feature = "schema", schemars(with = "String"))]
+    pub title_family: TitleFamily,
+    /// Optional independent wash for the title bar; body tint is kept separately.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub title_bar_rgb: Option<[u8; 3]>,
+    /// The collapsed-header wash is enabled by default (old configs keep the preview look).
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub disable_rolled_title_darken: bool,
+    /// Black wash strength, 0..=100; None is the default 30 percent.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub rolled_title_darkness: Option<u8>,
     /// 文字大小 of a note or script fence's text (None = normal); a clock's text follows the
     /// fence size instead.
     #[serde(default, skip_serializing_if = "Option::is_none")]
@@ -1515,6 +1536,122 @@ pub struct AppearanceOverride {
     /// hover stays away. It does nothing at another opacity.
     #[serde(default)]
     pub transparent_on_hover: bool,
+}
+
+pub const DEFAULT_ROLLED_TITLE_DARKNESS: u8 = 30;
+
+impl AppearanceOverride {
+    pub fn rolled_title_darkness_percent(&self) -> u8 {
+        self.rolled_title_darkness.unwrap_or(DEFAULT_ROLLED_TITLE_DARKNESS).min(100)
+    }
+}
+
+/// A compact, bounded UTF-8 font family name. Copy keeps the hot FenceStyle drawing path cheap
+/// without leaking interned strings from imported configuration.
+#[derive(Clone, Copy, PartialEq, Eq, Hash)]
+pub struct CustomTitleFamily {
+    bytes: [u8; 255],
+    len: u8,
+}
+
+impl CustomTitleFamily {
+    fn new(name: &str) -> Option<Self> {
+        if name.is_empty() || name.len() > 255 || name.trim() != name || name.chars().any(char::is_control) {
+            return None;
+        }
+        let mut bytes = [0; 255];
+        bytes[..name.len()].copy_from_slice(name.as_bytes());
+        Some(Self { bytes, len: name.len() as u8 })
+    }
+    fn as_str(&self) -> &str {
+        // Constructed only from an intact UTF-8 string.
+        std::str::from_utf8(&self.bytes[..usize::from(self.len)]).unwrap_or("")
+    }
+}
+
+impl std::fmt::Debug for CustomTitleFamily {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        self.as_str().fmt(f)
+    }
+}
+
+/// Theme default, previous built-in presets (retained for existing settings), or any installed
+/// font family selected by name. The wire format is "font:<family>" for a custom face.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Hash)]
+pub enum TitleFamily {
+    #[default]
+    Theme,
+    SegoeUi,
+    MicrosoftYahei,
+    MicrosoftJhenghei,
+    YuGothicUi,
+    Meiryo,
+    Arial,
+    Consolas,
+    TimesNewRoman,
+    Custom(CustomTitleFamily),
+}
+
+impl TitleFamily {
+    pub fn is_theme(&self) -> bool { *self == Self::Theme }
+
+    pub fn family(&self) -> Option<&str> {
+        Some(match self {
+            Self::Theme => return None,
+            Self::SegoeUi => "Segoe UI",
+            Self::MicrosoftYahei => "Microsoft YaHei UI",
+            Self::MicrosoftJhenghei => "Microsoft JhengHei UI",
+            Self::YuGothicUi => "Yu Gothic UI",
+            Self::Meiryo => "Meiryo UI",
+            Self::Arial => "Arial",
+            Self::Consolas => "Consolas",
+            Self::TimesNewRoman => "Times New Roman",
+            Self::Custom(name) => name.as_str(),
+        })
+    }
+
+    pub fn parse(value: &str) -> Option<Self> {
+        Some(match value {
+            "theme" => Self::Theme,
+            "segoeUi" => Self::SegoeUi,
+            "microsoftYahei" => Self::MicrosoftYahei,
+            "microsoftJhenghei" => Self::MicrosoftJhenghei,
+            "yuGothicUi" => Self::YuGothicUi,
+            "meiryo" => Self::Meiryo,
+            "arial" => Self::Arial,
+            "consolas" => Self::Consolas,
+            "timesNewRoman" => Self::TimesNewRoman,
+            other => Self::Custom(CustomTitleFamily::new(other.strip_prefix("font:")?)?),
+        })
+    }
+
+    fn wire(&self) -> std::borrow::Cow<'_, str> {
+        use std::borrow::Cow;
+        Cow::Borrowed(match self {
+            Self::Theme => "theme",
+            Self::SegoeUi => "segoeUi",
+            Self::MicrosoftYahei => "microsoftYahei",
+            Self::MicrosoftJhenghei => "microsoftJhenghei",
+            Self::YuGothicUi => "yuGothicUi",
+            Self::Meiryo => "meiryo",
+            Self::Arial => "arial",
+            Self::Consolas => "consolas",
+            Self::TimesNewRoman => "timesNewRoman",
+            Self::Custom(name) => return Cow::Owned(format!("font:{}", name.as_str())),
+        })
+    }
+}
+
+impl Serialize for TitleFamily {
+    fn serialize<S: serde::Serializer>(&self, s: S) -> Result<S::Ok, S::Error> {
+        s.serialize_str(&self.wire())
+    }
+}
+impl<'de> Deserialize<'de> for TitleFamily {
+    fn deserialize<D: serde::Deserializer<'de>>(d: D) -> Result<Self, D::Error> {
+        let value = String::deserialize(d)?;
+        Self::parse(&value).ok_or_else(|| serde::de::Error::custom("invalid title font family"))
+    }
 }
 
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
@@ -4157,6 +4294,75 @@ mod tests {
 
     /// Settings from before `rollUp.hideCountAndChevron` keep the count and chevron; the switch
     /// saves and loads back.
+    #[test]
+    fn custom_title_font_preserves_installed_name_and_legacy_values() {
+        let value = TitleFamily::parse("font:Malgun Gothic").unwrap();
+        assert_eq!(value.family(), Some("Malgun Gothic"));
+        assert_eq!(serde_json::to_value(value).unwrap(), "font:Malgun Gothic");
+        let non_ascii = TitleFamily::parse("font:\u{5FAE}\u{8F6F}\u{96C5}\u{9ED1}").unwrap();
+        assert_eq!(serde_json::from_value::<TitleFamily>(serde_json::to_value(non_ascii).unwrap()).unwrap(), non_ascii);
+        assert_eq!(TitleFamily::parse("microsoftYahei"), Some(TitleFamily::MicrosoftYahei));
+        assert_eq!(TitleFamily::parse("font:"), None);
+        assert_eq!(TitleFamily::parse("font:bad\nname"), None);
+        assert_eq!(TitleFamily::parse(&format!("font:{}", "x".repeat(256))), None);
+    }
+
+    #[test]
+    fn independent_title_and_label_font_roundtrip() {
+        let mut settings = Settings::default();
+        settings.font = Some("Arial".into());
+        settings.label_color = LabelColor::Black;
+        let appearance = AppearanceOverride {
+            title_family: TitleFamily::MicrosoftYahei,
+            title_rgb: Some([255, 255, 255]),
+            ..Default::default()
+        };
+        let settings_json = serde_json::to_value(&settings).unwrap();
+        let appearance_json = serde_json::to_value(&appearance).unwrap();
+        assert_eq!(settings_json["font"], "Arial");
+        assert_eq!(settings_json["labelColor"], "black");
+        assert!(settings_json.get("titleFont").is_none());
+        assert!(settings_json.get("titleTextColor").is_none());
+        assert_eq!(appearance_json["titleFamily"], "microsoftYahei");
+        assert_eq!(appearance_json["titleRgb"], serde_json::json!([255,255,255]));
+        assert_eq!(serde_json::from_value::<AppearanceOverride>(appearance_json).unwrap(), appearance);
+    }
+
+    #[test]
+    fn rolled_title_darkening_defaults_on_and_roundtrips() {
+        let mut a = AppearanceOverride::default();
+        let v = serde_json::to_value(&a).unwrap();
+        assert!(v.get("disableRolledTitleDarken").is_none());
+        assert!(v.get("rolledTitleDarkness").is_none());
+        let legacy: AppearanceOverride = serde_json::from_value(v).unwrap();
+        assert!(!legacy.disable_rolled_title_darken);
+        assert_eq!(legacy.rolled_title_darkness_percent(), 30);
+        a.disable_rolled_title_darken = true;
+        a.rolled_title_darkness = Some(65);
+        let v = serde_json::to_value(&a).unwrap();
+        assert_eq!(v["disableRolledTitleDarken"], true);
+        assert_eq!(v["rolledTitleDarkness"], 65);
+        assert_eq!(serde_json::from_value::<AppearanceOverride>(v).unwrap(), a);
+        a.rolled_title_darkness = Some(255);
+        assert_eq!(a.rolled_title_darkness_percent(), 100);
+    }
+
+    #[test]
+    fn independent_count_and_accent_roundtrip() {
+        let mut v = serde_json::to_value(Settings::default()).unwrap();
+        v["rollUp"].as_object_mut().unwrap().remove("hideRolledCount");
+        let mut settings: Settings = serde_json::from_value(v).unwrap();
+        assert!(!settings.roll_up.hide_rolled_count);
+        settings.roll_up.hide_rolled_count = true;
+        assert!(!settings.roll_up.hide_count_and_chevron);
+        let v = serde_json::to_value(settings).unwrap();
+        assert_eq!(v["rollUp"]["hideRolledCount"], true);
+        let a = AppearanceOverride { tint_system_accent: true, ..Default::default() };
+        let v = serde_json::to_value(&a).unwrap();
+        assert_eq!(v["tintSystemAccent"], true);
+        assert_eq!(serde_json::from_value::<AppearanceOverride>(v).unwrap(), a);
+    }
+
     #[test]
     fn hide_count_and_chevron_defaults_off_and_roundtrips() {
         let mut json = serde_json::to_value(Settings::default()).unwrap();

@@ -1,3 +1,4 @@
+// Modified for the unofficial PecoFence-WinRust compatibility edition (2026-12-30).
 //! A fence window: composition-backed, never activated, anchored above the desktop.
 //!
 //! Visual tree: root → chrome panel (full window: backdrop, title, stroke) + content panel
@@ -234,6 +235,7 @@ pub struct Behavior {
     pub switch_tab_on_hover: std::cell::Cell<bool>,
     /// No rolled item count and no roll chevron (`rollUp.hideCountAndChevron`).
     pub hide_count_and_chevron: std::cell::Cell<bool>,
+    pub hide_rolled_count: std::cell::Cell<bool>,
     /// A rolled fence only as wide as its title row needs (`rollUp.compactRolled`).
     pub compact_rolled: std::cell::Cell<bool>,
     /// `SPI_GETWHEELSCROLLLINES`: rows per wheel notch; `u32::MAX` (`WHEEL_PAGESCROLL`) = one

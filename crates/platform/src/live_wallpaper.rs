@@ -1,3 +1,4 @@
+// Modified for the unofficial PecoFence-WinRust compatibility edition (2026-12-30).
 //! Live wallpapers (Wallpaper Engine, Lively, ...): another program's player window inside the
 //! desktop's wallpaper layer, which hides the Windows wallpaper, and that window's pixels.
 
@@ -56,7 +57,8 @@ fn is_overlay(hwnd: HWND) -> bool {
 /// Windows 11 24H2+ into Progman, between the icons and Explorer's own wallpaper WorkerW.
 /// About 20 to 40 us.
 pub fn windows() -> Vec<(HWND, RECT)> {
-    let progman = shell_window();
+    let winrust = crate::desktop::winrust_desktop_window();
+    let progman = winrust.unwrap_or_else(shell_window);
     if progman.0.is_null() || class_name(progman) != "Progman" {
         return Vec::new();
     }
@@ -79,6 +81,7 @@ pub fn windows() -> Vec<(HWND, RECT)> {
                 && is_visible(child)
                 && !is_cloaked(child)
                 && !is_overlay(child)
+                && (winrust.is_none() || winrust_wallpaper_player(child))
             {
                 out.push((child, window_rect(child)));
             }
@@ -86,6 +89,16 @@ pub fn windows() -> Vec<(HWND, RECT)> {
         }
     }
     out
+}
+
+/// Only capture a known wallpaper player's window in the replacement desktop, not an
+/// arbitrary third-party child or its controls. The verified WinRust parent is checked above.
+fn winrust_wallpaper_player(hwnd: HWND) -> bool {
+    let class = class_name(hwnd);
+    let path = crate::process::image_path(window_pid(hwnd));
+    let file = path.as_deref().and_then(|p| p.file_name()).and_then(|n| n.to_str()).unwrap_or("");
+    (class.starts_with("WPE") && (file.eq_ignore_ascii_case("wallpaper32.exe") || file.eq_ignore_ascii_case("wallpaper64.exe")))
+        || (class.starts_with("Lively") && (file.eq_ignore_ascii_case("Lively.exe") || file.to_ascii_lowercase().starts_with("lively.player.")))
 }
 
 /// The window of `live` covering at least 90 % of `monitor`.

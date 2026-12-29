@@ -1,3 +1,4 @@
+// Modified for the unofficial PecoFence-WinRust compatibility edition (2026-12-30).
 //! Per-fence options shared by the fence context menu and the settings page's 「栅栏」 tab:
 //! one setter per property (state + window + anchor + save) and the page protocol
 //! (`fences[]` details in the state JSON, `setFence` messages, `showFence` navigation).
@@ -87,13 +88,20 @@ pub(super) const FENCE_PROPS: &[&str] = &[
     "expandUpward",
     "raiseOnHover",
     "dock",
+    "dockTop",
     "excludeFromQuickHide",
     "opacity",
+    "opacityPercent",
     "tint",
+    "tintSystemAccent",
     "tintTitleOnly",
     "tabColor",
     "titleColor",
     "titleSize",
+    "titleFamily",
+    "titleBarColor",
+    "darkenRolledTitle",
+    "rolledTitleDarkness",
     "textSize",
     "titleOnHover",
     "transparentOnHover",
@@ -217,16 +225,22 @@ pub(super) enum FenceProp {
     RaiseOnHover(bool),
     /// 停靠到屏幕两侧.
     Dock(Option<HorizontalAnchor>),
+    DockTop(bool),
     ExcludeFromQuickHide(bool),
     /// None = the global default; otherwise a preset (`OPACITY_CLEAR` / `_SOLID` / `_NONE`).
     Opacity(Option<f32>),
     Tint(Option<[u8; 3]>),
+    TintSystemAccent(bool),
     TintTitleOnly(bool),
     /// None = the tab's tint.
     TabColor(Option<[u8; 3]>),
     TitleColor(TitleColorChoice),
     /// None = normal.
     TitleSize(Option<TitleSize>),
+    TitleFamily(pecofence_core::TitleFamily),
+    TitleBarColor(Option<[u8; 3]>),
+    DarkenRolledTitle(bool),
+    RolledTitleDarkness(u8),
     /// 文字大小 of a note or script fence (None = normal).
     TextSize(Option<TitleSize>),
     /// 「显示标题栏」 (`titleOnHover`).
@@ -375,6 +389,7 @@ pub(super) fn parse_fence_prop(
             Some("none") => None,
             _ => return Err(bad(&["left", "right", "none"])),
         }),
+        "dockTop" => FenceProp::DockTop(as_bool()?),
         "excludeFromQuickHide" => FenceProp::ExcludeFromQuickHide(as_bool()?),
         "opacity" => {
             const ALLOWED: &[&str] = &["default", "clear", "solid", "transparent"];
@@ -386,6 +401,11 @@ pub(super) fn parse_fence_prop(
                 _ => return Err(bad(ALLOWED)),
             })
         }
+        "opacityPercent" => {
+            let n = value.as_u64().filter(|&v| v <= 100).ok_or_else(|| bad(&["0..100"]))?;
+            FenceProp::Opacity(Some(n as f32 * OPACITY_SOLID / 100.0))
+        }
+        "tintSystemAccent" => FenceProp::TintSystemAccent(as_bool()?),
         "tint" | "tabColor" => {
             const ALLOWED: &[&str] = &["#RRGGBB", "null"];
             let rgb = match value {
@@ -409,6 +429,25 @@ pub(super) fn parse_fence_prop(
                 "white" => TitleColorChoice::Rgb([0xFF, 0xFF, 0xFF]),
                 "black" => TitleColorChoice::Rgb([0x00, 0x00, 0x00]),
                 other => TitleColorChoice::Rgb(parse_hex(other).ok_or_else(|| bad(ALLOWED))?),
+            })
+        }
+        "titleFamily" => {
+            const ALLOWED: &[&str] = &["theme", "segoeUi", "microsoftYahei", "microsoftJhenghei", "yuGothicUi", "meiryo", "arial", "consolas", "timesNewRoman", "font:<installed font family>"];
+            let family = as_str(ALLOWED)?;
+            FenceProp::TitleFamily(pecofence_core::TitleFamily::parse(family).ok_or_else(|| bad(ALLOWED))?)
+        }
+        "darkenRolledTitle" => FenceProp::DarkenRolledTitle(as_bool()?),
+        "rolledTitleDarkness" => {
+            let n = value.as_u64().filter(|&v| v <= 100).ok_or_else(|| bad(&["0..100"]))?;
+            FenceProp::RolledTitleDarkness(n as u8)
+        }
+        "titleBarColor" => {
+            const ALLOWED: &[&str] = &["#RRGGBB", "null"];
+            FenceProp::TitleBarColor(match value {
+                serde_json::Value::Null => None,
+                serde_json::Value::String(s) if s.is_empty() => None,
+                serde_json::Value::String(s) => Some(parse_hex(s).ok_or_else(|| bad(ALLOWED))?),
+                _ => return Err(bad(ALLOWED)),
             })
         }
         "titleSize" | "textSize" => {
@@ -833,6 +872,7 @@ impl App {
 
     pub(super) fn set_fence_tint(&mut self, fence: FenceId, tint: Option<[u8; 3]>) {
         let host = self.state.host_of(fence);
+        self.state.set_tint_system_accent(host, false);
         let (old_tint, mut title_rgb, title_size) = self.style_of(host);
         let follow = title_rgb.is_some() && title_rgb == old_tint;
         if follow {
@@ -856,6 +896,14 @@ impl App {
             }
         }
         self.set_fence_style(fence, tint, title_rgb, title_size);
+    }
+
+    pub(super) fn set_fence_tint_system_accent(&mut self, fence: FenceId, on: bool) {
+        let host = self.state.host_of(fence);
+        self.state.set_tint_system_accent(host, on);
+        self.apply_fence_appearance(host);
+        self.refresh_fence(host);
+        self.schedule_save();
     }
 
     pub(super) fn set_fence_tint_title_only(&mut self, fence: FenceId, on: bool) {
@@ -1094,13 +1142,20 @@ impl App {
             "expandUpward": h.expand_upward,
             "raiseOnHover": h.raise_on_hover,
             "dock": h.dock.map_or(serde_json::json!("none"), |d| serde_json::json!(d)),
+            "dockTop": self.is_top_docked(host_id),
             "excludeFromQuickHide": h.exclude_from_quick_hide,
             "opacity": opacity,
+            "opacityPercent": ((h.appearance.as_ref().and_then(|a| a.opacity).unwrap_or(1.0) / OPACITY_SOLID * 100.0).clamp(0.0, 100.0).round() as u32),
             "tint": tint.map(hex),
+            "tintSystemAccent": h.appearance.as_ref().is_some_and(|a| a.tint_system_accent),
             "tintTitleOnly": h.appearance.as_ref().is_some_and(|a| a.tint_title_only),
             "tabColor": f.appearance.as_ref().and_then(|a| a.tab_rgb).map(hex),
             "titleColor": title_color,
             "titleSize": title_size,
+            "titleFamily": h.appearance.as_ref().map(|a| a.title_family).unwrap_or_default(),
+            "titleBarColor": h.appearance.as_ref().and_then(|a| a.title_bar_rgb).map(hex),
+            "darkenRolledTitle": !h.appearance.as_ref().is_some_and(|a| a.disable_rolled_title_darken),
+            "rolledTitleDarkness": h.appearance.as_ref().map(|a| a.rolled_title_darkness_percent()).unwrap_or(pecofence_core::DEFAULT_ROLLED_TITLE_DARKNESS),
             // 文字大小 (note and script fences).
             "textSize": size_name(f.appearance.as_ref().and_then(|a| a.text_size)),
             "titleOnHover": title_on_hover,
@@ -1142,7 +1197,7 @@ impl App {
         if prop == "dockTop" {
             // An action, not a property (the CLI has `fences.dockTop`); the page still sends
             // it through `setFence`.
-            self.dock_to_top(self.state.host_of(fence));
+            self.set_top_docked(fence, value.as_bool().unwrap_or(true));
         } else {
             match parse_fence_prop(prop, &value) {
                 Ok(p) => {
@@ -1180,11 +1235,17 @@ impl App {
             "excludeFromQuickHide",
             "expandUpward",
             "opacity",
+            "opacityPercent",
             "transparentOnHover",
             "tint",
+            "tintSystemAccent",
             "tintTitleOnly",
             "titleColor",
             "titleSize",
+            "titleFamily",
+            "titleBarColor",
+            "darkenRolledTitle",
+            "rolledTitleDarkness",
             "textSize",
             "titleOnHover",
             "layout",
@@ -1405,9 +1466,11 @@ impl App {
                 self.schedule_save();
             }
             FenceProp::Dock(side) => self.set_fence_dock(fence, side),
+            FenceProp::DockTop(on) => self.set_top_docked(fence, on),
             FenceProp::ExcludeFromQuickHide(on) => self.set_fence_quick_hide_excluded(fence, on),
             FenceProp::Opacity(op) => self.set_fence_opacity(fence, op),
             FenceProp::Tint(tint) => self.set_fence_tint(fence, tint),
+            FenceProp::TintSystemAccent(on) => self.set_fence_tint_system_accent(fence, on),
             FenceProp::TintTitleOnly(on) => self.set_fence_tint_title_only(fence, on),
             FenceProp::TabColor(rgb) => self.set_fence_tab_color(fence, rgb),
             FenceProp::TitleColor(choice) => {
@@ -1423,6 +1486,27 @@ impl App {
             FenceProp::TitleSize(size) => {
                 let (_, title_rgb, _) = self.style_of(fence);
                 self.set_fence_title_style(fence, title_rgb, size);
+            }
+            FenceProp::TitleFamily(family) => {
+                self.state.set_title_family(host, family);
+                self.apply_fence_appearance(host);
+                self.refresh_fence(host);
+                self.schedule_save();
+            }
+            FenceProp::DarkenRolledTitle(on) => {
+                self.state.set_darken_rolled_title(host, on);
+                self.apply_fence_appearance(host);
+                self.schedule_save();
+            }
+            FenceProp::RolledTitleDarkness(percent) => {
+                self.state.set_rolled_title_darkness(host, percent);
+                self.apply_fence_appearance(host);
+                self.schedule_save();
+            }
+            FenceProp::TitleBarColor(color) => {
+                self.state.set_title_bar_color(host, color);
+                self.apply_fence_appearance(host);
+                self.schedule_save();
             }
             FenceProp::TextSize(size) => self.set_fence_text_size(fence, size),
             FenceProp::TitleOnHover(row) => self.set_fence_title_on_hover(fence, row),

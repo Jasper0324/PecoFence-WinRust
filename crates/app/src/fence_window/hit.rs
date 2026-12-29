@@ -1,3 +1,4 @@
+// Modified for the unofficial PecoFence-WinRust compatibility edition (2026-12-30).
 //! Client-pixel hit-testing and item / grid / details-column geometry helpers.
 
 use super::*;
@@ -274,6 +275,7 @@ impl FenceViewState {
     /// portal's root the glyph is the same button, opening the folder instead
     /// ([`Self::glyph_opens_folder`]).
     pub(super) fn up_button_at(&self, x_px: i32, y_px: i32) -> bool {
+        let _font_scope = self.chrome.select_title_family(self.style.title_family);
         // No title row in the window (`row_gone`): the icons are where its buttons would be.
         if self.row_gone() {
             return false;
@@ -328,6 +330,7 @@ impl FenceViewState {
             let width = self.row_w_px() as f32 / scale;
             let reserve = if self.roll_target()
                 && !self.behavior.hide_count_and_chevron.get()
+                && !self.behavior.hide_rolled_count.get()
                 && self.filter_tag.is_none()
             {
                 pecofence_render::fence_chrome::header_count_width(
@@ -359,6 +362,7 @@ impl FenceViewState {
     /// virtual desktops; its infotip names them)? A tab strip has it on every pill, where the
     /// tab's own infotip names them.
     pub(super) fn desktop_glyph_at(&self, x_px: i32, y_px: i32) -> bool {
+        let _font_scope = self.chrome.select_title_family(self.style.title_family);
         if !self.deco.desktop_icon
             || self.title_row_strip()
             || self.tabs_on_rail()
@@ -376,6 +380,7 @@ impl FenceViewState {
         // rolled count at the right.
         let reserve = if self.roll_target()
             && !self.behavior.hide_count_and_chevron.get()
+            && !self.behavior.hide_rolled_count.get()
             && self.title_count.is_none()
             && self.filter_tag.is_none()
         {
@@ -432,6 +437,7 @@ impl FenceViewState {
     /// A centred or right-aligned single title as drawn (DIPs): where its text starts and
     /// ends, and the room it is aligned in. Its name box takes that room.
     pub(super) fn lone_title_text_span(&self) -> (f32, f32, (f32, f32)) {
+        let _font_scope = self.chrome.select_title_family(self.style.title_family);
         let (width, reserve) = self.lone_title_row();
         let deco = self.laid_deco();
         let (x, w, room_w) = self.chrome.lone_title_text_span(
@@ -451,6 +457,7 @@ impl FenceViewState {
     /// whole title, as a cut tab caption's does. Never for a tab strip, a left tab column (the
     /// tabs have their own infotips) or the desktop fence without a title row.
     pub(super) fn lone_title_cut(&self) -> bool {
+        let _font_scope = self.chrome.select_title_family(self.style.title_family);
         if self.title_row_strip() || self.tabs_on_rail() || self.bare() {
             return false;
         }
@@ -721,6 +728,7 @@ impl FenceViewState {
     /// (`FenceChrome::lone_deco_in`: a fence one icon wide, or one sized to its narrowest and
     /// locked afterwards). Drawing, the hit tests and the infotip all go by this.
     pub(super) fn laid_deco(&self) -> TitleDeco {
+        let _font_scope = self.chrome.select_title_family(self.style.title_family);
         let deco = self.row_deco();
         if !(deco.locked || deco.view) || self.title_row_strip() || self.tabs_on_rail() {
             return deco;

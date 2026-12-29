@@ -1,3 +1,4 @@
+// Modified for the unofficial PecoFence-WinRust compatibility edition (2026-12-30).
 //! Everything that rasterises a surface: chrome panel, content grid, rows, backdrop crop, icon / label fitting and per-item fade sampling.
 
 use super::*;
@@ -1353,9 +1354,8 @@ impl FenceViewState {
         let filter_tag = self.filter_tag.clone();
         let opacity = self.material_opacity();
         // Titles and tabs without a 「标题颜色」 of their own follow 「文字颜色」 (#141).
-        let theme = self
-            .material_foreground()
-            .with_label_color(self.behavior.label_color.get());
+        // Header typography belongs to the fence, not the global icon label colour.
+        let theme = self.material_foreground();
         self.backing_drawn.set(theme.backing);
         let scale = self.scale();
         let chrome = self.chrome.clone();

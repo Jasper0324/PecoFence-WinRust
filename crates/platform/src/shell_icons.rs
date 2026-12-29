@@ -1,3 +1,4 @@
+// Modified for the unofficial PecoFence-WinRust compatibility edition (2026-12-30).
 //! Reading and toggling the "Show desktop icons" shell setting (plan §5.3).
 //!
 //! Reading uses `SHGetSetSettings(SSF_HIDEICONS)`. Toggling sends the same `WM_COMMAND 0x7402`
@@ -90,6 +91,9 @@ pub fn icons_only() -> bool {
 /// Sends the toggle command to the desktop view (falls back to `Progman` when `def_view` is
 /// null). Returns false if Explorer did not answer within the timeout.
 pub fn toggle_desktop_icons(def_view: HWND, fallback: HWND) -> bool {
+    if crate::desktop::winrust_compat_requested() {
+        return false;
+    }
     let target = if def_view.0.is_null() {
         fallback
     } else {
@@ -530,6 +534,9 @@ fn toggle_within(
     fallback: HWND,
     wait: std::time::Duration,
 ) -> IconToggle {
+    if crate::desktop::winrust_compat_requested() {
+        return IconToggle::Failed;
+    }
     use std::sync::atomic::Ordering;
     let started = std::time::Instant::now();
     let want = if hidden { TOGGLE_HIDE } else { TOGGLE_SHOW };

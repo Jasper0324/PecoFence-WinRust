@@ -1,3 +1,4 @@
+// Modified for the unofficial PecoFence-WinRust compatibility edition (2026-12-30).
 //! Desktop z-order anchoring and "Show desktop" survival (plan §5.1, §5.2).
 
 use crate::commands::WM_APP_SET_VISIBLE;
@@ -1044,7 +1045,8 @@ impl DesktopAnchor {
     /// meanwhile. A hook on the z-order changes Explorer makes reports the raise itself. Installed
     /// for the Explorer that runs now; `ensure_anchored` installs it again after a restart.
     fn sync_reorder_hook(&mut self) {
-        let pid = desktop::window_pid(desktop::shell_window());
+        let host = desktop::winrust_desktop_window().unwrap_or_else(desktop::shell_window);
+        let pid = desktop::window_pid(host);
         if pid == 0 || self.reorder_hook.as_ref().is_some_and(|(p, _)| *p == pid) {
             return;
         }
@@ -3612,6 +3614,10 @@ impl DesktopAnchor {
     /// out with the marker: the retries (`pending`) find the icons hidden and adopt them, and
     /// send no second toggle meanwhile.
     pub fn hide_desktop_icons(&mut self) -> bool {
+        if desktop::winrust_compat_requested() {
+            // WinRust owns its icon visibility. Do not write a PecoFence recovery marker.
+            return false;
+        }
         let wait = ICONS_QUICK_WAIT;
         if self.host.is_none() {
             self.host = desktop::resolve_icon_host(self.generation);
@@ -3759,6 +3765,10 @@ impl DesktopAnchor {
     /// Requests hiding; if it cannot be done now (Explorer not ready) keeps retrying from
     /// ensure_anchored until it works or the retry budget is spent.
     pub fn request_hide_desktop_icons(&mut self) -> bool {
+        if desktop::winrust_compat_requested() {
+            self.icons.pending = false;
+            return false;
+        }
         // Set again by a hide that is asked and only not done within its own short waits.
         self.icons.pending = false;
         if self.hide_desktop_icons() {
@@ -4037,6 +4047,9 @@ impl DesktopAnchor {
     /// (「Windows 桌面图标」 shown or `--no-hide-icons`): shows them again. The kept marker
     /// stays while Explorer does not answer, so the next start tries again.
     pub fn show_kept_desktop_icons(&mut self) {
+        if desktop::winrust_compat_requested() {
+            return;
+        }
         let kept = self.icons.kept.clone();
         if !kept.exists() {
             return;

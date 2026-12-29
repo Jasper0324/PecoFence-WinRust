@@ -1,3 +1,4 @@
+// Modified for the unofficial PecoFence-WinRust compatibility edition (2026-12-30).
 //! Draws the fence "chrome" (backdrop, title bar, divider, stroke) and the icon grid content.
 //!
 //! Liquid Glass shares its rounded geometry with the compositor clip and header controls.
@@ -119,8 +120,18 @@ struct ClockFonts {
     date_format: TextFormat,
 }
 
+pub struct TitleFamilyScope<'a> {
+    selected: &'a Cell<pecofence_core::TitleFamily>,
+    previous: pecofence_core::TitleFamily,
+}
+impl Drop for TitleFamilyScope<'_> {
+    fn drop(&mut self) { self.selected.set(self.previous); }
+}
+
 pub struct FenceChrome {
     title_fonts: RefCell<TitleFonts>,
+    fence_title_fonts: RefCell<std::collections::HashMap<pecofence_core::TitleFamily, TitleFonts>>,
+    selected_title_family: Cell<pecofence_core::TitleFamily>,
     count_format: TextFormat,
     label_font: RefCell<LabelFont>,
     glyph_format: TextFormat,
@@ -459,6 +470,12 @@ pub struct FenceStyle {
     /// The tint washes only the title row.
     pub tint_title_only: bool,
     pub title_color: Option<ColorF>,
+    /// Font family shared by the title and tabs of this window.
+    pub title_family: pecofence_core::TitleFamily,
+    /// Optional independent color for the header band.
+    pub title_bar: Option<ColorF>,
+    /// Collapsed-header wash strength in percent (None = 30, Some(0) = disabled).
+    pub rolled_title_darkness: Option<u8>,
     /// 0 = small (12), 1 = normal (14), 2 = large (16), 3 = extra large (18).
     pub title_size: u8,
     /// Title position in the row (the global 标题对齐 setting).
@@ -1597,23 +1614,25 @@ fn draw_plate(
 
     // A single 1 px rim, lit from the upper left and snapped to device pixels at every DPI.
     let rim_rect = px.ring(shape, radius);
-    if sampled_material && theme.liquid_glass {
-        // The GPU material lights its own rim (kube's specular ring).
-        if !matches!(backdrop, Backdrop::GpuGlass { .. }) {
-            let saved = session.transform();
-            session.set_transform(&(Matrix3x2::translation(0.0, plate_top) * saved));
-            let drawn = crate::liquid_glass::draw_reflection(
-                session,
-                theme,
-                scale,
-                width,
-                outer.height(),
-                pill_a,
-                opacity,
-            );
-            session.set_transform(&saved);
-            drawn?;
-        }
+    if theme.liquid_glass {
+        // Even a pane whose backdrop cannot be sampled can show the specular glass edge.
+        // The GPU path also gets this crisp reflection over its optical colour separation.
+        let saved = session.transform();
+        session.set_transform(&(Matrix3x2::translation(shape.left, shape.top) * saved));
+        let mut glass_theme = *theme;
+        glass_theme.corner_radius = radius;
+        let drawn = crate::liquid_glass::draw_reflection(
+            session,
+            &glass_theme,
+            scale,
+            shape.width(),
+            shape.height(),
+            pill_a,
+            opacity,
+            plate_a,
+        );
+        session.set_transform(&saved);
+        drawn?;
     } else if sampled_material {
         let rim = bitmaps.linear_gradient(
             session,
@@ -2831,6 +2850,8 @@ impl FenceChrome {
             Self::build_tool_format(font_text(), CLOCK_DATE_DIP, FontWeight::NORMAL, true)?;
         let chrome = Self {
             title_fonts: RefCell::new(Self::build_title_fonts(None, 600)?),
+            fence_title_fonts: RefCell::new(std::collections::HashMap::new()),
+            selected_title_family: Cell::new(pecofence_core::TitleFamily::Theme),
             count_format,
             label_font,
             glyph_format,
@@ -2916,7 +2937,31 @@ impl FenceChrome {
             }
         }
         *self.title_fonts.borrow_mut() = Self::build_title_fonts(face, weight)?;
+        self.fence_title_fonts.borrow_mut().clear();
         Ok(true)
+    }
+
+    /// Selects the window-local title face while its UI is laid out or drawn. The scope
+    /// restores the previous choice even when nested calls or early returns occur.
+    pub fn select_title_family(&self, family: pecofence_core::TitleFamily) -> TitleFamilyScope<'_> {
+        let previous = self.selected_title_family.replace(family);
+        TitleFamilyScope { selected: &self.selected_title_family, previous }
+    }
+
+    fn active_title_fonts(&self) -> Ref<'_, TitleFonts> {
+        let family = self.selected_title_family.get();
+        if let Some(face) = family.family() {
+            if !self.fence_title_fonts.borrow().contains_key(&family) {
+                let weight = self.title_fonts.borrow().weight;
+                if let Ok(fonts) = Self::build_title_fonts(Some(face), weight) {
+                    self.fence_title_fonts.borrow_mut().insert(family, fonts);
+                }
+            }
+            if self.fence_title_fonts.borrow().contains_key(&family) {
+                return Ref::map(self.fence_title_fonts.borrow(), |fonts| &fonts[&family]);
+            }
+        }
+        self.title_fonts.borrow()
     }
 
     /// Leading, top-aligned text of a tool fence, wrapped or on one line.
@@ -3033,14 +3078,14 @@ impl FenceChrome {
 
     /// The titles' font: the theme's face (None: the built-in Segoe UI Variable) and weight.
     pub fn title_font(&self) -> (Option<String>, i32) {
-        let fonts = self.title_fonts.borrow();
+        let fonts = self.active_title_fonts();
         (fonts.face.clone(), fonts.weight)
     }
 
     /// Width of `title` on one line at title size `size`, in DIPs (kept per text and size).
     fn title_width(&self, title: &str, size: u8) -> f32 {
         const KEPT: usize = 256;
-        let fonts = self.title_fonts.borrow();
+        let fonts = self.active_title_fonts();
         let key = (size.min(3), title.to_string());
         if let Some(w) = fonts.widths.borrow().get(&key) {
             return *w;
@@ -3067,14 +3112,14 @@ impl FenceChrome {
 
     /// Title at 12 / 14 / 16 / 18 px for the per-fence "title size" option (0 to 3).
     pub fn title_format(&self, size: u8) -> Ref<'_, TextFormat> {
-        Ref::map(self.title_fonts.borrow(), |f| {
+        Ref::map(self.active_title_fonts(), |f| {
             &f.titles[usize::from(size.min(3))]
         })
     }
 
     /// Layout, drawing and tooltip fitting all use the same title size.
     pub fn tab_format(&self, size: u8) -> Ref<'_, TextFormat> {
-        Ref::map(self.title_fonts.borrow(), |f| {
+        Ref::map(self.active_title_fonts(), |f| {
             &f.tabs[usize::from(size.min(3))]
         })
     }
@@ -3676,7 +3721,7 @@ impl FenceChrome {
     /// Caption format of a left tab column row: semibold for the shown tab.
     fn rail_title_format(&self, size: u8, active: bool) -> Ref<'_, TextFormat> {
         let i = usize::from(size.min(3));
-        Ref::map(self.title_fonts.borrow(), |f| {
+        Ref::map(self.active_title_fonts(), |f| {
             if active {
                 &f.titles[i]
             } else {
@@ -3766,6 +3811,7 @@ impl FenceChrome {
         state: TitleState,
         style: FenceStyle,
     ) -> Result<()> {
+        let _font_scope = self.select_title_family(style.title_family);
         session.clear(ColorF::TRANSPARENT);
         let px = Px::new(scale);
         // Per-fence opacity: <1 thins the layer over the glass, >1 adds a solid veil on top.
@@ -3819,6 +3865,37 @@ impl FenceChrome {
                 style,
                 state.edge_top && outer.top <= 0.0,
             )?;
+        }
+        // An independent title-bar color is painted over the base plate before any
+        // header controls and text. Keep the normal rounded outer clip and reveal fade.
+        // Dim only the collapsed title, following the existing roll animation.
+        // The black wash is separate from the user-selected title-bar colour,
+        // including when the body itself is completely transparent.
+        let shade_strength = style.rolled_title_darkness
+            .unwrap_or(pecofence_core::DEFAULT_ROLLED_TITLE_DARKNESS).min(100) as f32 / 100.0;
+        let rolled_shade = shade_strength * if style.strip.is_some() { 1.0 } else { roll_t.clamp(0.0, 1.0) };
+        if title_a > 0.0 && ((plate_a > 0.0 && style.title_bar.is_some()) || rolled_shade > 0.0) {
+            let band = if style.strip.is_some() {
+                Rect::from_xywh(1.0, 1.0, (width - 2.0).max(0.0), (height - 2.0).max(0.0))
+            } else if column {
+                Rect::from_xywh(1.0, 1.0, (style.tab_rail - 2.0).max(0.0), (height - 2.0).max(0.0))
+            } else {
+                Rect::from_xywh(1.0, title_row_dy(style, theme, scale, height) + 1.0,
+                    (width - 2.0).max(0.0), (title_h - 2.0).max(0.0))
+            };
+            if band.width() > 0.0 && band.height() > 0.0 {
+                let shape = RoundedRect::uniform(band, radius.min(band.width().min(band.height()) * 0.5));
+                if let Some(color) = style.title_bar.filter(|_| plate_a > 0.0) {
+                    let brush = session.create_solid_brush(with_alpha(color, 0.86 * title_a * plate_a * opacity.min(1.0)))?;
+                    session.fill_rounded_rect(&shape, &brush);
+                }
+                if rolled_shade > 0.0 {
+                    let shade = ColorF { r: 0.0, g: 0.0, b: 0.0,
+                        a: rolled_shade * title_a };
+                    let brush = session.create_solid_brush(shade)?;
+                    session.fill_rounded_rect(&shape, &brush);
+                }
+            }
         }
         if style.strip.is_some() {
             let area = (width, height);
@@ -3982,7 +4059,10 @@ impl FenceChrome {
         // The fence's own 「标题颜色」, else the theme's title colour, else the text colour.
         let title_ink = style
             .title_color
-            .unwrap_or_else(|| foreground.title_ink(foreground.text_primary));
+            .unwrap_or_else(|| {
+                let ink = foreground.title_ink(foreground.text_primary);
+                style.title_bar.map_or(ink, |band| crate::theme::legible_on(ink, band, foreground.text_primary.r > 0.5))
+            });
         let text = session.create_solid_brush(with_alpha(title_ink, title_a))?;
         let secondary =
             session.create_solid_brush(with_alpha(foreground.text_secondary, title_a))?;
@@ -4475,7 +4555,7 @@ impl FenceChrome {
                 text.push('\u{200A}');
             }
         }
-        let fonts = self.title_fonts.borrow();
+        let fonts = self.active_title_fonts();
         let h = TextLayout::new(&text, &fonts.strip, DOCK_STRIP_W, 10_000.0)
             .map_or(0.0, |l| l.metrics().height);
         (h, text)
@@ -4514,7 +4594,10 @@ impl FenceChrome {
         let foreground = header_foreground(backdrop, theme, 11, area, scale, opacity, style.tint);
         let ink = style
             .title_color
-            .unwrap_or_else(|| foreground.title_ink(foreground.text_primary));
+            .unwrap_or_else(|| {
+                let ink = foreground.title_ink(foreground.text_primary);
+                style.title_bar.map_or(ink, |band| crate::theme::legible_on(ink, band, foreground.text_primary.r > 0.5))
+            });
         let text = session.create_solid_brush(ink)?;
         let name = name.trim();
         if name.is_empty() {
@@ -4541,7 +4624,7 @@ impl FenceChrome {
         };
         let area = Rect::from_xywh(area.left + dx, area.top, width, area.height());
         let fx = text_edge(&foreground, ink, 1.0, false);
-        let format = &self.title_fonts.borrow().strip;
+        let format = &self.active_title_fonts().strip;
         self.draw_caption(session, &shown, format, &area, &text, fx);
         Ok(())
     }

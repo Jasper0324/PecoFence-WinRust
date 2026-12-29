@@ -1,3 +1,4 @@
+// Modified for the unofficial PecoFence-WinRust compatibility edition (2026-12-30).
 //! Application state: config + layout selection + desktop item catalog + rule routing.
 
 use pecofence_core::config_store::SaveError;
@@ -4105,6 +4106,25 @@ impl AppState {
         });
     }
 
+    pub fn set_title_family(&mut self, id: FenceId, family: pecofence_core::TitleFamily) {
+        self.edit_appearance(id, |a| a.title_family = family);
+    }
+
+    pub fn set_darken_rolled_title(&mut self, id: FenceId, on: bool) {
+        self.edit_appearance(id, |a| a.disable_rolled_title_darken = !on);
+    }
+
+    pub fn set_rolled_title_darkness(&mut self, id: FenceId, percent: u8) {
+        self.edit_appearance(id, |a| {
+            a.rolled_title_darkness = (percent != pecofence_core::DEFAULT_ROLLED_TITLE_DARKNESS)
+                .then_some(percent.min(100));
+        });
+    }
+
+    pub fn set_title_bar_color(&mut self, id: FenceId, color: Option<[u8;3]>) {
+        self.edit_appearance(id, |a| a.title_bar_rgb = color);
+    }
+
     /// Per-fence colour wash / title colour / title size (None fields = theme defaults).
     pub fn set_style(
         &mut self,
@@ -4140,6 +4160,10 @@ impl AppState {
     }
 
     /// The tint washes only the title row.
+    pub fn set_tint_system_accent(&mut self, id: FenceId, on: bool) {
+        self.edit_appearance(id, |a| a.tint_system_accent = on);
+    }
+
     pub fn set_tint_title_only(&mut self, id: FenceId, on: bool) {
         self.edit_appearance(id, |a| a.tint_title_only = on);
     }

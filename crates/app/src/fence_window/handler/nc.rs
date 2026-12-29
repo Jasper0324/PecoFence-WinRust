@@ -1,3 +1,4 @@
+// Modified for the unofficial PecoFence-WinRust compatibility edition (2026-12-30).
 //! Non-client / title-row / sizing / moving / geometry messages.
 
 use super::*;
@@ -334,16 +335,13 @@ pub(super) fn on_ncmousemove(
             drag_click_pending(h, hwnd, (msg::lo_i16(lparam), msg::hi_i16(lparam)));
             return Some(0);
         }
-        if v.rolled_up
-            && !v.peeking
-            && !v.peek_blocked
-            && v.roll_anim.is_none()
+        if v.can_pointer_hover_open()
             && behavior.hover_peek.get()
             && !behavior.click_to_expand.get()
             && !in_size_move.get()
             && !menu_open.get()
         {
-            arm_peek_open(h, hwnd, v.dock.is_some());
+            arm_peek_open(h, hwnd, v.dock.is_some(), v.edge_top);
         }
         behavior.note_rolled_title_pointer(v.rolled_up || v.peeking);
         if v.peeking {
@@ -418,7 +416,7 @@ pub(super) fn on_ncmouseleave(
             let _ = v.redraw_chrome_only();
         }
         if v.peeking {
-            window::set_timer(hwnd, TIMER_PEEK_CLOSE, PEEK_CLOSE_MS);
+            window::set_timer(hwnd, TIMER_PEEK_CLOSE, v.peek_close_wait_ms());
         }
     }
     None
@@ -1207,6 +1205,7 @@ pub(super) fn on_sizing(h: &HandlerCtx, hwnd: HWND, wparam: usize, lparam: isize
     let title_min = if v.title_row_strip() || v.tabs_on_rail() {
         0
     } else {
+        let _font_scope = v.chrome.select_title_family(v.style.title_family);
         (v.chrome.lone_title_min_width(
             &v.title,
             v.title_count.as_deref(),

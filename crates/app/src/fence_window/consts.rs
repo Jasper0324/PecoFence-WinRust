@@ -1,3 +1,4 @@
+// Modified for the unofficial PecoFence-WinRust compatibility edition (2026-12-30).
 //! Timer ids, delays, geometry and motion constants shared by the fence window modules.
 
 use super::*;
@@ -161,6 +162,31 @@ pub(super) const SHADOW_MIN_INTERVAL_MS: u128 = 40;
 pub(super) const SHADOW_FRAME_MS: u128 = 15;
 /// Hover-peek closes this long after the pointer left (no Fluent reference value).
 pub(super) const PEEK_CLOSE_MS: u32 = 400;
+/// A pull-down shelf or side strip answers a pointer leave in roughly two frames, rather
+/// than waiting the ordinary peek's 400 ms. A short grace still bridges edge/strip gaps.
+pub(super) const EDGE_PEEK_CLOSE_MS: u32 = 32;
+pub(super) const EDGE_PEEK_OPEN_MS: u32 = 45;
+
+pub(super) const fn peek_close_delay_ms(edge: bool, pointer_peek: bool) -> u32 {
+    if edge && pointer_peek {
+        EDGE_PEEK_CLOSE_MS
+    } else {
+        PEEK_CLOSE_MS
+    }
+}
+
+#[cfg(test)]
+mod edge_peek_tests {
+    use super::*;
+
+    #[test]
+    fn edge_hover_closes_promptly_without_changing_drag_or_ordinary_peeks() {
+        assert_eq!(peek_close_delay_ms(true, true), EDGE_PEEK_CLOSE_MS);
+        assert_eq!(peek_close_delay_ms(true, false), PEEK_CLOSE_MS);
+        assert_eq!(peek_close_delay_ms(false, true), PEEK_CLOSE_MS);
+        assert_eq!(peek_close_delay_ms(false, false), PEEK_CLOSE_MS);
+    }
+}
 pub(super) const SNAP_DIST_DIP: i32 = 10;
 /// Tab header geometry (DIPs).
 pub(super) const TAB_MIN_W: f32 = 48.0;

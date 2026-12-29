@@ -1,3 +1,4 @@
+// Modified for the unofficial PecoFence-WinRust compatibility edition (2026-12-30).
 //! Settings host window + page protocol: state JSON, toasts, message handling, config adoption,
 //! import / export / restore, settings diff application.
 
@@ -1739,6 +1740,10 @@ impl App {
     }
 
     fn apply_desktop_icons_hidden(&self, hidden: bool) -> bool {
+        if desktop::winrust_compat_requested() {
+            // Use WinRust's own desktop context menu for icon visibility in this mode.
+            return false;
+        }
         let mut guard = self.anchor.borrow_mut();
         let Some(a) = guard.as_mut() else {
             return false;
@@ -1897,6 +1902,7 @@ impl App {
             .behavior
             .hide_count_and_chevron
             .set(new.roll_up.hide_count_and_chevron);
+        self.ctx.behavior.hide_rolled_count.set(new.roll_up.hide_rolled_count);
         // 闲置时的不透明度: every fence goes to the new strength at once (no redraw needed).
         self.ctx.behavior.idle_opacity.set(new.idle_opacity);
         if new.idle_opacity != old.idle_opacity {
@@ -1910,6 +1916,7 @@ impl App {
             || new.label_color != old.label_color
             || new.roll_up.hide_inactive_scrollbar != old.roll_up.hide_inactive_scrollbar
             || new.roll_up.hide_count_and_chevron != old.roll_up.hide_count_and_chevron
+            || new.roll_up.hide_rolled_count != old.roll_up.hide_rolled_count
             || new.snapping.size_to_cells != old.snapping.size_to_cells;
         if chrome_changed {
             for w in self.fences.values() {
@@ -1924,7 +1931,8 @@ impl App {
             .set(new.roll_up.compact_rolled);
         if new.roll_up.compact_rolled != old.roll_up.compact_rolled
             || (new.roll_up.compact_rolled
-                && new.roll_up.hide_count_and_chevron != old.roll_up.hide_count_and_chevron)
+                && (new.roll_up.hide_count_and_chevron != old.roll_up.hide_count_and_chevron
+                    || new.roll_up.hide_rolled_count != old.roll_up.hide_rolled_count))
         {
             tracing::info!(
                 compact = new.roll_up.compact_rolled,

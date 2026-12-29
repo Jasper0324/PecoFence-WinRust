@@ -1,3 +1,4 @@
+// Modified for the unofficial PecoFence-WinRust compatibility edition (2026-12-30).
 //! Fence windows and geometry: create / sync / resync windows, bounds, cell snap, auto height,
 //! display changes, monitors, new-fence placement, roll, title rename, hwnd lookup.
 
@@ -1920,6 +1921,46 @@ impl App {
     /// Fences "dock to the top of the screen": the fence moves flush against the top of its
     /// work area, rolls up and expands on hover — a pull-down shelf. Its title row is the top
     /// of it from now on (with 向上展开 there is no room above it either, so it opens downward).
+    pub(super) fn is_top_docked(&self, fence: FenceId) -> bool {
+        let host = self.state.host_of(fence);
+        let Some(f) = self.state.fence(host) else { return false; };
+        if !f.rolled_up || f.dock.is_some() || f.desktop_layout {
+            return false;
+        }
+        let r = self.state.fence_px_rect(f);
+        self.work_area_at((r.left + r.right) / 2, r.top)
+            .is_some_and(|wa| (r.top - wa.top).abs() <= 1)
+    }
+
+    /// Switch a top shelf on or off rather than having an action with no visible state.
+    /// A manually moved or expanded shelf is detected from its actual saved geometry.
+    pub(super) fn set_top_docked(&mut self, fence: FenceId, on: bool) {
+        let fence = self.state.host_of(fence);
+        if on {
+            if !self.is_top_docked(fence) {
+                self.dock_to_top(fence);
+            }
+            return;
+        }
+        if !self.is_top_docked(fence) {
+            return;
+        }
+        let Some(w) = self.fences.get(&fence) else { return; };
+        let r = w.rect();
+        let Some(wa) = self.work_area_at((r.left + r.right) / 2, r.top) else { return; };
+        // Move a short distance off the edge, then expand in place. There is no historical
+        // pre-dock position in existing configurations, so never guess a far-away position.
+        let expanded = w.expanded_height_px().max(r.bottom - r.top);
+        let margin = (32 * monitors::dpi_for_window(w.hwnd()).max(96) as i32 / 96).max(8);
+        let y = (wa.top + margin).min((wa.bottom - (r.bottom - r.top)).max(wa.top + 1));
+        let target = RECT { left: r.left, top: y, right: r.right, bottom: y + r.bottom - r.top };
+        w.set_row_at_bottom(false);
+        w.set_bounds(target);
+        self.record_bounds(fence, target, true, expanded, "undock from top");
+        self.set_roll(fence, false);
+        self.schedule_save();
+    }
+
     pub(super) fn dock_to_top(&mut self, fence: FenceId) {
         self.leave_side_dock(fence);
         let Some(w) = self.fences.get(&fence) else {
@@ -2247,6 +2288,7 @@ impl App {
     /// undo each other while the 167 ms roll animation is still running.
     pub(super) fn set_roll(&mut self, fence: FenceId, rolled: bool) {
         let fence = self.state.host_of(fence);
+        let was_top_docked = self.is_top_docked(fence);
         self.end_docking(fence);
         // 像桌面一样排列 has no title row to roll up to.
         if self
@@ -2274,6 +2316,9 @@ impl App {
             }
             self.state.mark_dirty();
             self.schedule_save();
+        }
+        if was_top_docked != self.is_top_docked(fence) && self.settings.is_some() {
+            self.push_settings_state();
         }
     }
 }

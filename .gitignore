@@ -40,3 +40,17 @@ Thumbs.db
 
 # Claude Code session files and agent worktrees
 .claude/
+
+# Unofficial edition: local data and build output must never enter the public repository.
+/Enhanced/
+/target/
+/dist/
+/config/
+/menu-integration/install-state/
+/.github/
+/.claude/
+*.log
+*.dmp
+*.bak
+.env
+.env.*

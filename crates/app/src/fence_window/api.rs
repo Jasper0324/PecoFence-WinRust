@@ -1,3 +1,4 @@
+// Modified for the unofficial PecoFence-WinRust compatibility edition (2026-12-30).
 //! `FenceWindow`: the HWND-owning handle and its public API (create, set_items, set_tabs, show / hide, …).
 
 use super::*;
@@ -3545,8 +3546,11 @@ impl FenceWindow {
                 if v.style.tint != style.tint || v.style.tint_title_only != style.tint_title_only {
                     v.forget_text_choice("tint");
                 }
+                let family_changed = v.style.title_family != style.title_family;
                 v.style = style;
-                if previous_ink != v.material_foreground().label_look() {
+                if family_changed { v.tab_natural_w.borrow_mut().clear(); }
+                let rail_changed = family_changed && v.sync_rail();
+                if rail_changed || previous_ink != v.material_foreground().label_look() {
                     let _ = v.redraw();
                 } else {
                     let _ = v.redraw_chrome_only();
@@ -3974,6 +3978,7 @@ impl FenceWindow {
         if v.bare() {
             return None;
         }
+        let _font_scope = v.chrome.select_title_family(v.style.title_family);
         let (face, weight) = v.chrome.title_font();
         let px = |dip: f32| (dip * v.scale()).round() as i32;
         if v.tabs_on_rail() {

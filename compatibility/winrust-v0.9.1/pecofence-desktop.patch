@@ -1,0 +1,369 @@
+diff --git a/Cargo.lock b/Cargo.lock
+index 4aa9a5d..896c6d7 100644
+--- a/Cargo.lock
++++ b/Cargo.lock
+@@ -2547,6 +2547,7 @@ name = "rust-explorer"
+ version = "0.1.0"
+ dependencies = [
+  "embed-resource",
++ "serde_json",
+  "sevenz-rust2",
+  "windows 0.62.2",
+  "windows-core 0.62.2",
+diff --git a/plugins/rust-explorer/Cargo.toml b/plugins/rust-explorer/Cargo.toml
+index 65d524c..51e2c05 100644
+--- a/plugins/rust-explorer/Cargo.toml
++++ b/plugins/rust-explorer/Cargo.toml
+@@ -5,6 +5,7 @@ edition = "2024"
+ license = "MIT OR Apache-2.0"
+ 
+ [dependencies]
++serde_json = "1"
+ winrust-picker = { path = "picker" }
+ winrust-common = { path = "../../common", features = ["dwrite"] }
+ windows = { version = "0.62.2", features = ["Win32_Foundation", "Win32_Graphics_Gdi", "Win32_Graphics_Imaging", "Win32_System_Diagnostics_Debug", "Win32_System_Kernel", "Win32_System_IO", "Win32_Security", "Win32_System_Com_StructuredStorage", "Win32_System_DataExchange", "Win32_System_Memory", "Win32_System_Ole", "Win32_System_SystemServices", "Win32_UI_Shell", "Win32_UI_Shell_Common", "Win32_UI_Shell_PropertiesSystem", "Win32_UI_Controls", "Win32_System_Variant", "Win32_UI_WindowsAndMessaging", "Win32_System_Com", "Win32_System_Registry", "Win32_Storage_FileSystem"] }
+diff --git a/plugins/rust-explorer/src/desk/drag.rs b/plugins/rust-explorer/src/desk/drag.rs
+index 61a312c..22bc94d 100644
+--- a/plugins/rust-explorer/src/desk/drag.rs
++++ b/plugins/rust-explorer/src/desk/drag.rs
+@@ -61,6 +61,22 @@ pub fn drag_preview_begin(list: HWND) {
+     PREVIEW.with_borrow_mut(|p| *p = Some(DragPreview { grid, px, items, taken }));
+ }
+ 
++/// A shell drag must use the same device-pixel icon size as our desktop compositor.
++pub(crate) fn drag_picture() -> Option<(i32, i32, i32, i32)> {
++    let from = DRAG_FROM.get()?;
++    let px = ui::sc(desk_metrics::desktop_metrics(desktop_scale()).0).max(1);
++    PREVIEW.with_borrow(|p| {
++        let item = p.as_ref()?.items.iter().filter(|item| item.sys_idx >= 0)
++            .min_by_key(|item| {
++                let dx = i64::from(from.0) - i64::from(item.icon.0 + px / 2);
++                let dy = i64::from(from.1) - i64::from(item.icon.1 + px / 2);
++                dx * dx + dy * dy
++            })?;
++        Some((item.sys_idx, px, (from.0 - item.icon.0).clamp(0, px - 1),
++              (from.1 - item.icon.1).clamp(0, px - 1)))
++    })
++}
++
+ /// Recompute the snapped target cells from the pointer and paint ghost icons exactly there.
+ pub fn drag_update_preview() {
+     let mut cursor: POINT = unsafe { std::mem::zeroed() };
+diff --git a/plugins/rust-explorer/src/desk/grid.rs b/plugins/rust-explorer/src/desk/grid.rs
+index 26792e8..bfcccd0 100644
+--- a/plugins/rust-explorer/src/desk/grid.rs
++++ b/plugins/rust-explorer/src/desk/grid.rs
+@@ -43,7 +43,7 @@ impl Area {
+ 
+ /// The icon grid: the monitors' areas, the primary one first, and the cells that lie wholly on one, in the order new
+ /// icons take them. A cell is its top left corner in px from `o`, the origin(); `icon_w` is the width of the list's icons.
+-pub(super) struct Grid { pub(super) o: (i32, i32), icon_w: i32, areas: Vec<Area>, pub(super) cells: Vec<(i32, i32)> }
++pub(super) struct Grid { pub(super) o: (i32, i32), icon_w: i32, areas: Vec<Area>, strict: bool, pub(super) cells: Vec<(i32, i32)> }
+ 
+ /// Coordinates in the layout file are pixels. Only a single primary grid has an unambiguous
+ /// origin for turning those pixels back into columns and rows across a live display switch.
+@@ -95,7 +95,14 @@ impl Grid {
+                 cells.extend(within(a.t, a.b, a.oy, a.cy).map(|y| (x, y)));
+             }
+         }
+-        Grid { o, icon_w, areas, cells }
++        Grid { o, icon_w, areas, cells, strict: false }
++    }
++    /// In the custom PecoFence desktop every icon must own a full disjoint cell.
++    pub(super) fn strict_cells(mut self) -> Grid {
++        for a in &mut self.areas { a.last = None; }
++        let mut grid = Grid::new(self.o, self.icon_w, self.areas);
++        grid.strict = true;
++        grid
+     }
+     /// The area at a position, or the nearest one.
+     pub(super) fn area(&self, p: (i32, i32)) -> &Area { self.areas.iter().min_by_key(|a| a.distance(p)).expect("the primary monitor") }
+@@ -112,6 +119,7 @@ impl Grid {
+     /// Restore saved positions while the work area settles (#2526). A partial row or column can keep
+     /// its icon if half the cell still fits. Do not offer those places for new icons or drops.
+     pub(super) fn loose_cell(&self, p: (i32, i32)) -> Option<(i32, i32)> {
++        if self.strict { return self.cell(p); }
+         let a = self.area(p);
+         let (x, y) = a.snap(p);
+         (a.distance((x, y)) == 0 && (self.cells.contains(&(x, y))
+@@ -169,7 +177,13 @@ impl Grid {
+             }
+             None => all.next(),
+         }
+-        .unwrap_or((0, 0))
++        .unwrap_or_else(|| {
++            if !self.strict { return (0, 0); }
++            let a = &self.areas[0];
++            let bottom = self.areas.iter().map(|area| area.b).max().unwrap_or(a.b);
++            (0..).map(|row: i32| (a.l, bottom.saturating_add(row.saturating_mul(a.cy))))
++                .find(|c| !taken.contains(c)).unwrap_or((a.l, bottom))
++        })
+     }
+     /// The cell for an icon that cannot have its saved place: the free cell nearest to it (#1763). While the monitor of
+     /// that place is there and has a free cell, on that monitor (after a scale change two icons can share a cell of the
+@@ -195,6 +209,15 @@ mod tests {
+         Grid::new((0, 0), 48, areas.iter().map(|&a| Area::new(a, (cx, cy), 1.0, 8)).collect())
+     }
+ 
++    #[test]
++    fn strict_cells_do_not_overlap_or_stack_when_full() {
++        let g = same_scale(&[(0, 0, 385, 180)]).strict_cells();
++        assert_eq!(g.cells.len(), 6);
++        assert_eq!(g.loose_cell((300, 0)), None);
++        let mut taken = HashSet::new();
++        for _ in 0..12 { let c=g.free(&taken, None); assert!(taken.insert(c)); }
++    }
++
+     #[test]
+     fn saved_half_row_must_fit_the_label_on_its_own_monitor() {
+         let grid = same_scale(&[(0, 0, 450, 315), (500, 0, 1000, 720)]);
+diff --git a/plugins/rust-explorer/src/desk/mod.rs b/plugins/rust-explorer/src/desk/mod.rs
+index c482a89..17f603d 100644
+--- a/plugins/rust-explorer/src/desk/mod.rs
++++ b/plugins/rust-explorer/src/desk/mod.rs
+@@ -226,7 +226,7 @@ impl Grid {
+             let rect = (w.left - o.0 - list_offset().0, w.top - o.1 - list_offset().1, w.right - o.0 - list_offset().0, w.bottom - o.1 - list_offset().1);
+             Area::new(rect, cell, monitor_scale(*m, (vx, vy)), ui::sc(8))
+         }));
+-        Grid::new(o, icon_w(list), areas)
++        Grid::new(o, icon_w(list), areas).strict_cells()
+     }
+ }
+ 
+@@ -305,6 +305,8 @@ mod grid;
+ mod place;
+ mod wallpaper;
+ mod wallpaper_we;
++pub(crate) mod peco;
++pub(crate) use drag::drag_picture;
+ pub use drag::{drag_end, drag_icon, drag_preview_begin, drag_start, dragging, dropped_here, forget_if_cancelled};
+ pub(crate) use drag::inserting;
+ pub(super) use drag::{drag_update_preview_at, hide_preview_ghost};
+diff --git a/plugins/rust-explorer/src/desk/peco.rs b/plugins/rust-explorer/src/desk/peco.rs
+new file mode 100644
+index 0000000..8beae7c
+--- /dev/null
++++ b/plugins/rust-explorer/src/desk/peco.rs
+@@ -0,0 +1,106 @@
++//! WinRust/PecoFence interoperability: only a responsive, visible ordinary fence may claim its
++//! desktop items. The native desktop always owns loose icons and fails open on any uncertainty.
++use crate::*;
++use std::{collections::{HashSet, HashMap}, sync::{Mutex, LazyLock}};
++use serde_json::Value;
++
++pub(crate) const TIMER: usize = 0x5043;
++static HIDDEN: LazyLock<Mutex<HashSet<String>>> = LazyLock::new(|| Mutex::new(HashSet::new()));
++fn key(p: &Path) -> String { p.to_string_lossy().replace('/', "\\").to_lowercase() }
++
++fn claimed(config: &Value, visible: &HashSet<String>) -> HashSet<String> {
++    // Without this setting the transparent PecoFence inbox draws another copy of loose icons.
++    // Never compensate by hiding all native icons, especially during startup or shutdown.
++    if config["settings"]["hideRealIcons"].as_bool()!=Some(false)
++        || config["settings"]["hideInboxWhenIconsShown"].as_bool()!=Some(true) {return HashSet::new();}
++    let Some(layouts)=config["layouts"].as_array() else { return HashSet::new() };
++    if layouts.len()!=1 { return HashSet::new(); }
++    let Some(fences)=layouts[0]["fences"].as_array() else { return HashSet::new() };
++    let mut titles=HashMap::<&str,usize>::new();
++    for f in fences {if let Some(t)=f["title"].as_str(){*titles.entry(t).or_default()+=1;}}
++    let mut hidden=HashSet::new();
++    for f in fences {
++        if f["kind"]!="virtual" || f["source"]["kind"]!="desktop" || f["desktopLayout"].as_bool()==Some(true) {continue;}
++        // Non-host tabs cannot be matched to a live title reliably; fail open.
++        if !f["tabHost"].is_null() || f["tabOrder"].as_array().is_some_and(|a|a.len()>1) {continue;}
++        let Some(title)=f["title"].as_str() else {continue;};
++        if titles.get(title)!=Some(&1) || !visible.contains(title){continue;}
++        let Some(items)=f["items"].as_array() else { continue; };
++        for item in items {
++            let Some(id)=item["itemId"].as_str() else { continue; };
++            let it=&config["items"][id];
++            if !matches!(it["origin"].as_str(), Some("userDesktop" | "publicDesktop")) || !it["orphanedSince"].is_null() { continue; }
++            if let Some(path)=it["path"].as_str().filter(|s| Path::new(s).is_absolute()) { hidden.insert(key(Path::new(path))); }
++        }
++    }
++    hidden
++}
++
++fn live_titles(exe: &Path) -> HashSet<String> {
++    let mut result=HashSet::new();
++    unsafe {
++        // Walk upward from the real desktop, so a visible but erroneously buried fence never hides its source icons.
++        let root=FindWindowW(w("Progman").as_ptr(),w("rs-desktop").as_ptr());
++        if root.is_null() || IsIconic(root)!=0 {return result;}
++        let mut h=root;
++        let mut checked=HashMap::<u32,bool>::new();
++        for _ in 0..8192 {
++            h=GetWindow(h,GW_HWNDPREV); if h.is_null(){break;}
++            if IsWindowVisible(h)==0 || IsIconic(h)!=0 {continue;}
++            let mut cls=[0u16;128];let n=GetClassNameW(h,cls.as_mut_ptr(),cls.len() as i32);
++            if n<=0 || String::from_utf16_lossy(&cls[..n as usize])!="PecoFence.Fence" {continue;}
++            let mut cloak=0u32;
++            windows_sys::Win32::Graphics::Dwm::DwmGetWindowAttribute(h,14,&mut cloak as *mut _ as _,4);
++            if cloak!=0 {continue;}
++            let mut rect:RECT=std::mem::zeroed(); if GetWindowRect(h,&mut rect)==0 || rect.right<=rect.left || rect.bottom<=rect.top {continue;}
++            let mut pid=0;GetWindowThreadProcessId(h,&mut pid);
++            let healthy=*checked.entry(pid).or_insert_with(|| {
++                if !winrust_common::proc::exe_path(pid).is_some_and(|p|key(Path::new(&p))==key(exe)){return false;}
++                let mut res=0usize;
++                SendMessageTimeoutW(h,WM_NULL,0,0,SMTO_ABORTIFHUNG|SMTO_BLOCK,50,&mut res)!=0
++            });
++            if !healthy {continue;}
++            let mut title=[0u16;512];let n=GetWindowTextW(h,title.as_mut_ptr(),title.len() as i32);
++            if n>0 {result.insert(String::from_utf16_lossy(&title[..n as usize]));}
++        }
++    }
++    result
++}
++
++fn current() -> Option<HashSet<String>> {
++    let marker=PathBuf::from(env::var_os("APPDATA")?).join(r"rust-explorer\pecofence-config.txt");
++    let config=PathBuf::from(fs::read_to_string(marker).ok()?.trim_start_matches('\u{feff}').trim());
++    if !config.is_absolute() || config.file_name()?.to_str()? != "config.json" { return None; }
++    let exe=config.parent()?.parent()?.join("pecofence.exe");
++    if !exe.is_file() {return None;}
++    let visible=live_titles(&exe);
++    if visible.is_empty(){return Some(HashSet::new());}
++    if fs::metadata(&config).ok()?.len()>4*1024*1024 {return None;}
++    let bytes=fs::read(config).ok()?;
++    Some(claimed(&serde_json::from_slice(&bytes).ok()?, &visible))
++}
++pub(crate) fn refresh() -> bool {
++    let next=current().unwrap_or_default();
++    let mut old=HIDDEN.lock().unwrap_or_else(|e|e.into_inner());
++    if *old==next { return false; }
++    *old=next; true
++}
++pub(crate) fn paths() -> HashSet<String> { HIDDEN.lock().unwrap_or_else(|e|e.into_inner()).clone() }
++pub(crate) fn contains(paths: &HashSet<String>, path: &Path) -> bool { paths.contains(&key(path)) }
++
++#[cfg(test)]
++mod tests {
++    use super::*;
++    fn fixture()->Value{serde_json::json!({"settings":{"hideRealIcons":false,"hideInboxWhenIconsShown":true},"layouts":[{"fences":[{"title":"Games","kind":"virtual","source":{"kind":"desktop"},"items":[{"itemId":"a"}]},{"title":"Desktop","kind":"inbox","desktopLayout":true,"source":{"kind":"desktop"},"items":[{"itemId":"b"}]}]}],"items":{"a":{"origin":"userDesktop","path":r"C:\Users\X\Desktop\Game.lnk","orphanedSince":null},"b":{"origin":"userDesktop","path":r"C:\Users\X\Desktop\Other.lnk","orphanedSince":null}}})}
++    #[test] fn only_live_ordinary_fence_is_claimed() {
++        let hidden=claimed(&fixture(),&HashSet::from(["Games".into(),"Desktop".into()]));
++        assert_eq!(hidden.len(),1);assert!(contains(&hidden,Path::new(r"c:\users\x\desktop\game.lnk")));
++        assert!(!contains(&hidden,Path::new(r"c:\users\x\desktop\other.lnk")));
++    }
++    #[test] fn exit_invisible_hung_or_wrong_mode_restores_all() {
++        assert!(claimed(&fixture(),&HashSet::new()).is_empty());
++        assert!(claimed(&fixture(),&HashSet::from(["Desktop".into()])).is_empty());
++        let mut c=fixture();c["settings"]["hideRealIcons"]=Value::Bool(true);
++        assert!(claimed(&c,&HashSet::from(["Games".into()])).is_empty());
++    }
++}
+diff --git a/plugins/rust-explorer/src/desktop/menu.rs b/plugins/rust-explorer/src/desktop/menu.rs
+index 2287c15..4d49e26 100644
+--- a/plugins/rust-explorer/src/desktop/menu.rs
++++ b/plugins/rust-explorer/src/desktop/menu.rs
+@@ -198,8 +198,11 @@ pub(crate) unsafe fn bg_menu(h: HWND, at: Option<POINT>) {
+         if disk.is_some() { menu::item(m, 6, "\u{EDA2}", t!("Занятое место (WinRust Disk)", "Disk usage (WinRust Disk)", ar: "استخدام القرص (WinRust Disk)", ja: "ディスク使用量 (WinRust Disk)", pt: "Uso do disco (WinRust Disk)", zh: "磁盘占用（WinRust Disk）", es: "Uso del disco (WinRust Disk)", de: "Speicherbelegung (WinRust Disk)", fr: "Utilisation du disque (WinRust Disk)", tr: "Disk kullanımı (WinRust Disk)", tw: "磁碟使用量（WinRust Disk）", uk: "Зайняте місце (WinRust Disk)", pl: "Użycie dysku (WinRust Disk)"), false); }
+         menu::item(m, 5, "\u{E946}", t!("Свойства", "Properties", ar: "خصائص", ja: "プロパティ", pt: "Propriedades", zh: "属性", es: "Propiedades", de: "Eigenschaften", fr: "Propriétés", tr: "Özellikler", tw: "內容", uk: "Властивості", pl: "Właściwości"), false);
+         menu::sep(m);
+-        menu::item(m, 56, "\u{E710}", t!("Создать группу", "New fence", ja: "フェンスを新規作成", pt: "Nova cerca", zh: "新建收纳格", es: "Nueva valla", de: "Neuer Fence", fr: "Nouvelle fence", tr: "Yeni çit", tw: "新建收納格", ko: "새 펜스", uk: "Новий фенс", pl: "Nowa zagroda"), false);
+-        menu::sep(m);
++        // Hide only the native creation row when the custom marker is present.
++        if !full_menu_marker().with_file_name("hide-native-fence-menu").exists() {
++            menu::item(m, 56, "\u{E710}", t!("Создать группу", "New fence", ja: "フェンスを新規作成", pt: "Nova cerca", zh: "新建收纳格", es: "Nueva valla", de: "Neuer Fence", fr: "Nouvelle fence", tr: "Yeni çit", tw: "新建收納格", ko: "새 펜스", uk: "Новий фенс", pl: "Nowa zagroda"), false);
++            menu::sep(m);
++        }
+         menu::item(m, 35, "\u{E7F4}", t!("Параметры экрана", "Display settings", ar: "إعدادات العرض", ja: "ディスプレイ設定", pt: "Configurações de exibição", zh: "显示设置", es: "Configuración de pantalla", de: "Anzeigeeinstellungen", fr: "Paramètres d’affichage", tr: "Ekran ayarları", tw: "顯示設定", uk: "Параметри екрана", pl: "Ustawienia ekranu"), false);
+         menu::item(m, 36, "\u{E771}", t!("Персонализация", "Personalize", ar: "إضفاء طابع شخصي", ja: "個人用設定", pt: "Personalizar", zh: "个性化", es: "Personalizar", de: "Anpassen", fr: "Personnaliser", tr: "Kişiselleştir", tw: "個人化", uk: "Персоналізація", pl: "Personalizuj"), false);
+     }
+diff --git a/plugins/rust-explorer/src/handlers/mod.rs b/plugins/rust-explorer/src/handlers/mod.rs
+index 8c34940..fa74bd6 100644
+--- a/plugins/rust-explorer/src/handlers/mod.rs
++++ b/plugins/rust-explorer/src/handlers/mod.rs
+@@ -55,6 +55,7 @@ pub(super) unsafe fn on_create(h: HWND) -> LRESULT {
+             fences::start_hang_watchdog(h as isize); // dumps the process if the UI thread ever hangs
+             fences::load_and_show(h); // the saved fences appear with the desktop
+             slideshow::start();
++            SetTimer(h, desk::peco::TIMER, 500, None); // responsive fence claims
+             SetTimer(h, 7, 2000, None); // live wallpaper on / off (desk::check_live)
+         } else {
+             SetTimer(h, 11, 1500, None); // refresh_if_changed
+diff --git a/plugins/rust-explorer/src/handlers/notify.rs b/plugins/rust-explorer/src/handlers/notify.rs
+index 9820c5b..554fca8 100644
+--- a/plugins/rust-explorer/src/handlers/notify.rs
++++ b/plugins/rust-explorer/src/handlers/notify.rs
+@@ -158,7 +158,7 @@ pub(crate) unsafe fn on_notify(h: HWND, lp: LPARAM) -> LRESULT {
+                         desk::drag_start((p.x, p.y));
+                         desk::drag_preview_begin(list);
+                     }
+-                    // Desktop drags draw their own snapped target preview; the OLE drag gets no separate floating image.
++                    // Desktop drags draw their own snapped target preview; sh::drag supplies a matching-size shell image.
+                     let r = if is_desk { sh::drag(h, std::ptr::null_mut(), &paths) } else { sh::drag(h, list as _, &paths) };
+                     drag_log(&format!("drag finished: {r:?}"));
+                     if desk() { desk::forget_if_cancelled(); }
+diff --git a/plugins/rust-explorer/src/listing/rows.rs b/plugins/rust-explorer/src/listing/rows.rs
+index 8ac0b8e..64fcad6 100644
+--- a/plugins/rust-explorer/src/listing/rows.rs
++++ b/plugins/rust-explorer/src/listing/rows.rs
+@@ -200,7 +200,7 @@ fn read_sorted(dir: &PathBuf, (col, asc): (usize, bool), complete: bool) -> Resu
+             rows.push(row_at(name, &path, m.as_ref()));
+         }
+     }
+-    if desk() { let fenced = fences::fenced_names(); rows.retain(|r| !fenced.contains(&r.name) && !Path::new(&r.name).file_name().is_some_and(|n| fenced.contains(&*n.to_string_lossy()))); } // a fence hides the names it holds (public-desktop rows carry their full path)
++    if desk() { let fenced = fences::fenced_names(); let peco = desk::peco::paths(); rows.retain(|r| !fenced.contains(&r.name) && !Path::new(&r.name).file_name().is_some_and(|n| fenced.contains(&*n.to_string_lossy())) && !desk::peco::contains(&peco, &exact::row_path(dir, &r.name))); } // a fence hides the names it holds (public-desktop rows carry their full path)
+     if !desk() { folder_dates::apply(dir, &mut rows); }
+     if !desk() { fill_known_sizes(dir, &mut rows); } // sizes found earlier this session: a tab opened again shows them at once
+     sort_rows(&mut rows, col, asc, by);
+diff --git a/plugins/rust-explorer/src/sh/drop_util.rs b/plugins/rust-explorer/src/sh/drop_util.rs
+index 5b48308..a540d45 100644
+--- a/plugins/rust-explorer/src/sh/drop_util.rs
++++ b/plugins/rust-explorer/src/sh/drop_util.rs
+@@ -4,7 +4,7 @@ use super::clip::ui;
+ use winrust_common::t;
+ 
+ /// Starts an OLE drag of `paths`. A non-null `list` supplies the shell's default drag image; desktop icon drags
+-/// pass null and draw their own live, snapped target preview.
++/// pass null and draw their own live, snapped target preview plus an actual-size shell drag image.
+ pub fn drag(h: *mut c_void, list: *mut c_void, paths: &[PathBuf]) -> Result<()> {
+     unsafe {
+         let hwnd = HWND(h);
+@@ -23,6 +23,25 @@ pub fn drag(h: *mut c_void, list: *mut c_void, paths: &[PathBuf]) -> Result<()>
+                 };
+                 let _ = helper.InitializeFromWindow(Some(HWND(list)), ppt, &data);
+             }
++        } else if crate::desk::dragging() {
++            // With no image the Shell substitutes a large thumbnail, even though our on-desktop
++            // snapped ghost is correctly sized. Supply the same physical pixel dimensions.
++            if let Some((idx, px, x, y)) = crate::desk::drag_picture() {
++                if let Ok(helper) = CoCreateInstance::<_, IDragSourceHelper>(&CLSID_DragDropHelper, None, CLSCTX_INPROC_SERVER) {
++                    let bitmap = crate::desk_icons::icon_hbitmap(idx, px);
++                    if !bitmap.is_null() {
++                        let image = SHDRAGIMAGE {
++                            sizeDragImage: SIZE { cx: px, cy: px },
++                            ptOffset: POINT { x, y },
++                            hbmpDragImage: windows::Win32::Graphics::Gdi::HBITMAP(bitmap),
++                            crColorKey: COLORREF(u32::MAX),
++                        };
++                        if helper.InitializeFromBitmap(&image, &data).is_err() {
++                            windows_sys::Win32::Graphics::Gdi::DeleteObject(bitmap);
++                        }
++                    }
++                }
++            }
+         }
+         SHDoDragDrop(Some(hwnd), &data, None, DROPEFFECT_COPY | DROPEFFECT_MOVE | DROPEFFECT_LINK)?;
+         Ok(())
+diff --git a/plugins/rust-explorer/src/wndproc/mod.rs b/plugins/rust-explorer/src/wndproc/mod.rs
+index da5ad79..0ce7f19 100644
+--- a/plugins/rust-explorer/src/wndproc/mod.rs
++++ b/plugins/rust-explorer/src/wndproc/mod.rs
+@@ -127,6 +127,8 @@ pub(crate) unsafe extern "system" fn proc(h: HWND, m: u32, wp: WPARAM, lp: LPARA
+                 }
+                 0
+             }
++            WM_SYSCOMMAND if desk() && (wp & 0xfff0) == SC_MINIMIZE as usize => 0,
++            WM_SIZE if desk() && wp == SIZE_MINIMIZED as usize => { PostMessageW(h, WM_SYSCOMMAND, SC_RESTORE as usize, 0); 0 }
+             WM_SIZE => {
+                 let list = ST.with_borrow(|st| st.list);
+                 let (cw, ch) = ((lp & 0xFFFF) as i32, ((lp >> 16) & 0xFFFF) as i32);
+@@ -285,6 +287,7 @@ pub(crate) unsafe extern "system" fn proc(h: HWND, m: u32, wp: WPARAM, lp: LPARA
+             wm::WM_CLIPCUE => { clipcue::refresh(); 0 }
+             wm::WM_SHELL_BADGES => { crate::shell_badges::changed(h, wp, lp); 0 }
+             desk::SPAWN_WORKERW if desk() => { desk::spawn_workerw(h); 0 }
++            WM_TIMER if desk() && wp == desk::peco::TIMER => { if desk::peco::refresh() { SetTimer(h, 8, 100, None); } 0 }
+             WM_TIMER => events::on_timer(h, wp).unwrap_or_else(|| DefWindowProcW(h, m, wp, lp)),
+             // Alt+F4 on the desktop or its icon list (Windows passes it up to us) ends up here. Like Explorer's desktop it
+             // offers to shut down; DefWindowProcW would destroy the desktop, wallpaper and icons included (#189)

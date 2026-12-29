@@ -1,3 +1,4 @@
+// Modified for the unofficial PecoFence-WinRust compatibility edition (2026-12-30).
 //! Live wallpapers (Wallpaper Engine, Lively, ...) hide the Windows wallpaper behind their
 //! player window, so the backdrops show captures of that window instead (feedback #24). A
 //! capture is a still picture: Liquid Glass frosts it (see `MonitorRecipe::show_live`), and it
@@ -441,7 +442,8 @@ fn foreground_rect() -> Option<RECT> {
     let pid = desktop::window_pid(root);
     let other = !root.0.is_null()
         && pid != std::process::id()
-        && pid != desktop::window_pid(desktop::shell_window());
+        && pid != desktop::window_pid(desktop::shell_window())
+        && !desktop::winrust_desktop_window().is_some_and(|shell| root == shell);
     other.then(|| window::window_rect(root))
 }
 

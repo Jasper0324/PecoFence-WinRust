@@ -1,3 +1,4 @@
+// Modified for the unofficial PecoFence-WinRust compatibility edition (2026-12-30).
 //! Roll-up / expand height tween, auto-height settle, hover-peek close, whole-window show / hide fades and shadow coordination.
 
 use super::*;
@@ -1351,14 +1352,42 @@ impl FenceViewState {
             .map(|h| h.round() as i32)
     }
 
-    /// A popup that kept a hover peek open has closed: the 400 ms close countdown starts
-    /// now (a WM_MOUSEMOVE inside the fence cancels it as usual). `SetTimer` is safe under
-    /// the borrow.
+    /// Pointer-opened shelves use the short edge grace; drag, search and typed peeks keep
+    /// their original countdown. The timer rechecks the pointer and all interaction guards.
+    pub(super) fn peek_close_wait_ms(&self) -> u32 {
+        peek_close_delay_ms(self.edge_top || self.dock.is_some(), self.pointer_peek)
+    }
+
+    /// A popup that kept a hover peek open has closed: the close countdown starts now
+    /// (a WM_MOUSEMOVE inside the fence cancels it as usual). `SetTimer` is safe under the borrow.
     pub(super) fn resume_peek_close(&self) {
         if self.peeking {
             window::kill_timer(self.hwnd, TIMER_PEEK_CLOSE);
-            window::set_timer(self.hwnd, TIMER_PEEK_CLOSE, PEEK_CLOSE_MS);
+            window::set_timer(self.hwnd, TIMER_PEEK_CLOSE, self.peek_close_wait_ms());
         }
+    }
+
+    /// A top shelf can turn around while auto-retracting. Side docks keep their original
+    /// stand-in/window handover sequence; a manually closed title remains blocked as before.
+    pub(super) fn can_pointer_hover_open(&self) -> bool {
+        !self.retired
+            && !self.peeking
+            && !self.peek_blocked
+            && ((self.rolled_up && self.roll_anim.is_none())
+                || (self.edge_top
+                    && self.dock.is_none()
+                    && self.pointer_peek
+                    && self.hover_raised
+                    && self.roll_anim.as_ref().is_some_and(|a| a.rolled_at_end)))
+    }
+
+    /// A top shelf's normal height tween can reverse without landing first. Side docks may
+    /// still be changing the strip/window handover and cannot safely reverse at every stage.
+    pub(super) fn can_reverse_pointer_open(&self) -> bool {
+        self.edge_top
+            && self.dock.is_none()
+            && self.pointer_peek
+            && self.roll_anim.as_ref().is_some_and(|a| !a.rolled_at_end)
     }
 
     /// The pointer is inside the window's rectangle as it is now. No hit test, so it is safe
@@ -1583,6 +1612,11 @@ impl FenceViewState {
         // (A docked fence: once its wait is over, `dock_step`.)
         if self.dock.is_none() {
             self.hover_opens();
+            if self.edge_top {
+                // The changing HWND may swallow a leave notification. Have the timer
+                // look for the pointer too, so a short visit reverses the opening promptly.
+                window::set_timer(self.hwnd, TIMER_PEEK_CLOSE, self.peek_close_wait_ms());
+            }
         }
     }
 
@@ -1711,6 +1745,8 @@ impl FenceViewState {
             h
         };
         let mid_roll = self.roll_anim.is_some();
+        let edge_hover = self.edge_top && self.pointer_peek && (self.peeking || self.hover_raised);
+        let fade_dur = speed.time(if edge_hover { motion::FAST } else { motion::FASTER });
         // Where the roll starts, where it goes and what decided that (#262: a hover peek opened
         // 94 px too low and nothing in the log said from where or how tall).
         tracing::debug!(
@@ -1738,7 +1774,7 @@ impl FenceViewState {
                 let _ = self.motion.fade_to(
                     &self.content_panel.visual,
                     0.0,
-                    speed.time(motion::FASTER),
+                    fade_dur,
                     Curve::Linear,
                 );
             }
@@ -1770,19 +1806,32 @@ impl FenceViewState {
             let _ = self.motion.fade_to(
                 &self.content_panel.visual,
                 1.0,
-                speed.time(motion::FASTER),
+                fade_dur,
                 Curve::Linear,
             );
         }
         // Open: WinUI Expander's 333 ms decelerate. Close: 167 ms eased in and out, as Liquid
         // Glass always closed. Expander's collapse curve (1,1,0,1) is almost vertical at
         // mid-time: a 560 px fence lost up to 288 px in one frame and read as a cut (88 px now).
-        let (dur, curve) = if rolled {
-            (motion::FAST, Curve::Smooth)
-        } else {
-            (motion::SLOW, Curve::Decelerate)
+        // The edge shelf uses a slightly longer exit than the default fast 83 ms cut, and
+        // an easing curve that starts moving right away without the steep Expander entrance.
+        // The existing normal/fast/instant speed and system animation switch still apply.
+        let (dur, curve) = match (edge_hover, rolled) {
+            (true, true) => (Duration::from_millis(250), Curve::PointToPoint),
+            (true, false) => (Duration::from_millis(300), Curve::PointToPoint),
+            (false, true) => (motion::FAST, Curve::Smooth),
+            (false, false) => (motion::SLOW, Curve::Decelerate),
         };
         let dur = speed.time(dur);
+        // A partially open shelf should not take the full animation time to retract a few
+        // pixels. This also keeps reversals proportional to the distance that remains.
+        let dur = if edge_hover && mid_roll {
+            let full = (self.expanded_h_px - self.rolled_h_px()).abs().max(1);
+            let remaining = (to_h - cur_h).abs();
+            dur.mul_f32((remaining as f32 / full as f32).clamp(0.30, 1.0))
+        } else {
+            dur
+        };
         let curve = if self.theme.liquid_glass {
             Curve::Smooth
         } else {

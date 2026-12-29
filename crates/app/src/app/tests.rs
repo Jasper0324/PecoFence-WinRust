@@ -1,3 +1,4 @@
+// Modified for the unofficial PecoFence-WinRust compatibility edition (2026-12-30).
 use super::dnd::url_shortcut_base_name;
 use super::items::{pasted_duplicates, pasted_to_select};
 use pecofence_platform::progress_front::{first_coming, foreground_after_progress};
@@ -792,6 +793,19 @@ mod ipc {
             parse_fence_prop("tint", &serde_json::Value::Null).unwrap(),
             FenceProp::Tint(None)
         );
+        for (n, expected) in [(0, 0.0), (25, 0.4), (50, 0.8), (100, 1.6)] {
+            match parse_fence_prop("opacityPercent", &json!(n)).unwrap() {
+                FenceProp::Opacity(Some(value)) => assert!((value - expected).abs() < 0.0001),
+                other => panic!("unexpected opacity: {other:?}"),
+            }
+        }
+        for invalid in [json!(-1), json!(101), json!(50.5), json!("50")] {
+            assert!(parse_fence_prop("opacityPercent", &invalid).is_err());
+        }
+        assert_eq!(
+            parse_fence_prop("tintSystemAccent", &json!(true)).unwrap(),
+            FenceProp::TintSystemAccent(true)
+        );
         let err = parse_fence_prop("tint", &json!("red")).unwrap_err();
         assert_eq!(err.code, ErrorCode::InvalidValue);
         // Issue #40: a tab's own bar colour, a title-row-only tint, an 18 DIP title.
@@ -820,6 +834,33 @@ mod ipc {
             parse_fence_prop("titleSize", &json!("extraLarge")).unwrap(),
             FenceProp::TitleSize(Some(pecofence_core::TitleSize::ExtraLarge))
         );
+        assert_eq!(
+            parse_fence_prop("titleFamily", &json!("microsoftYahei")).unwrap(),
+            FenceProp::TitleFamily(pecofence_core::TitleFamily::MicrosoftYahei)
+        );
+        assert!(parse_fence_prop("titleFamily", &json!("not-a-font")).is_err());
+        let custom = pecofence_core::TitleFamily::parse("font:Malgun Gothic").unwrap();
+        assert_eq!(
+            parse_fence_prop("titleFamily", &json!("font:Malgun Gothic")).unwrap(),
+            FenceProp::TitleFamily(custom)
+        );
+        assert!(parse_fence_prop("titleFamily", &json!("font:")).is_err());
+        assert_eq!(
+            parse_fence_prop("titleBarColor", &json!("#123456")).unwrap(),
+            FenceProp::TitleBarColor(Some([0x12, 0x34, 0x56]))
+        );
+        assert_eq!(
+            parse_fence_prop("titleBarColor", &serde_json::Value::Null).unwrap(),
+            FenceProp::TitleBarColor(None)
+        );
+        assert_eq!(parse_fence_prop("darkenRolledTitle", &json!(false)).unwrap(), FenceProp::DarkenRolledTitle(false));
+        assert!(parse_fence_prop("darkenRolledTitle", &json!("off")).is_err());
+        for n in [0, 30, 100] {
+            assert_eq!(parse_fence_prop("rolledTitleDarkness", &json!(n)).unwrap(), FenceProp::RolledTitleDarkness(n as u8));
+        }
+        for bad in [json!(-1), json!(101), json!(25.5), json!("30")] {
+            assert!(parse_fence_prop("rolledTitleDarkness", &bad).is_err());
+        }
         // linux.do: the text of notes and script fences in four sizes.
         assert_eq!(
             parse_fence_prop("textSize", &json!("extraLarge")).unwrap(),

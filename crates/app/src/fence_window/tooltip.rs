@@ -1,3 +1,4 @@
+// Modified for the unofficial PecoFence-WinRust compatibility edition (2026-12-30).
 //! Infotip target / arming / show / hide (comctl32 TME_HOVER + TTDT_RESHOW + auto-pop emulation).
 
 use super::*;
@@ -201,6 +202,7 @@ impl FenceViewState {
     /// full caption, the portal up button "向上" (at the root, where its glyph opens the folder,
     /// 在资源管理器中打开文件夹).
     pub(super) fn tip_text(&self) -> Option<String> {
+        let _font_scope = self.chrome.select_title_family(self.style.title_family);
         // Both tips of the title's folder glyph end with the path of the folder shown: the
         // title is one name (the fence's own at the root, a subfolder's below it) and says
         // neither which folder that is nor how deep the fence has gone.

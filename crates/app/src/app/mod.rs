@@ -1,3 +1,4 @@
+// Modified for the unofficial PecoFence-WinRust compatibility edition (2026-12-30).
 //! The application: owns state, fence windows, tray, watchers; drains the command queue.
 
 use crate::anchor::{self, AnchorCell, DesktopAnchor, ShowDesktopBehavior, ZMode};
@@ -2956,6 +2957,7 @@ impl App {
                 hide_count_and_chevron: std::cell::Cell::new(
                     state.config.settings.roll_up.hide_count_and_chevron,
                 ),
+                hide_rolled_count: std::cell::Cell::new(state.config.settings.roll_up.hide_rolled_count),
                 compact_rolled: std::cell::Cell::new(state.config.settings.roll_up.compact_rolled),
                 wheel_lines: std::cell::Cell::new(sysparams::wheel_scroll_lines()),
                 drag_beside: std::cell::RefCell::new(None),
@@ -4468,6 +4470,7 @@ impl App {
                     })
                 };
                 let before = saved(&self.state);
+                let was_top_docked = self.is_top_docked(fence);
                 let rect = self.dock_follows_drop(fence, rect);
                 let (rolled, expanded) = self
                     .fences
@@ -4491,6 +4494,9 @@ impl App {
                 self.dock_arrived(fence);
                 if self.docked_at(fence).is_some() || self.dock_edges.contains_key(&fence) {
                     self.arrange_strips();
+                }
+                if was_top_docked != self.is_top_docked(fence) && self.settings.is_some() {
+                    self.push_settings_state();
                 }
             }
             Command::ToolShownChanged => {

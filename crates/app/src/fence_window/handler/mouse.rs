@@ -1,3 +1,4 @@
+// Modified for the unofficial PecoFence-WinRust compatibility edition (2026-12-30).
 //! Client-area mouse buttons, wheel, cursor and leave messages.
 
 use super::*;
@@ -200,7 +201,7 @@ pub(super) fn on_mouseleave(
             let _ = v.redraw_content();
         }
         if v.peeking {
-            window::set_timer(hwnd, TIMER_PEEK_CLOSE, PEEK_CLOSE_MS);
+            window::set_timer(hwnd, TIMER_PEEK_CLOSE, v.peek_close_wait_ms());
         }
     }
     Some(0)

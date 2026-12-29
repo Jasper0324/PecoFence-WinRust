@@ -1,3 +1,4 @@
+// Modified for the unofficial PecoFence-WinRust compatibility edition (2026-12-30).
 //! WM_MOUSEMOVE: marquee, scrollbar drag, remote and tab drags, item drag → OLE, column drag, pressed-button tracking, hover / tip / peek.
 
 use super::*;
@@ -908,16 +909,13 @@ pub(super) fn on_mousemove(
     // pointer is on the caption (WM_NCMOUSEMOVE) or on one of the row's
     // client-area controls (chevron box, tabs) handled here.
     if in_title
-        && v.rolled_up
-        && !v.peeking
-        && !v.peek_blocked
-        && v.roll_anim.is_none()
+        && v.can_pointer_hover_open()
         && behavior.hover_peek.get()
         && !behavior.click_to_expand.get()
         && !in_size_move.get()
         && !menu_open.get()
     {
-        arm_peek_open(h, hwnd, v.dock.is_some());
+        arm_peek_open(h, hwnd, v.dock.is_some(), v.edge_top);
     }
     behavior.note_rolled_title_pointer(in_title && (v.rolled_up || v.peeking));
     if v.peeking {

@@ -1,3 +1,4 @@
+// Modified for the unofficial PecoFence-WinRust compatibility edition (2026-12-30).
 //! Per-monitor wallpaper discovery (`IDesktopWallpaper`) and WIC decoding to a small BGRA buffer.
 
 use crate::bindings::*;
@@ -885,6 +886,23 @@ impl ExplorerObject {
     /// [`query`], with this object kept for the next read.
     pub fn query(&mut self) -> Result<WallpaperSnapshot> {
         let set_from = picture_setting();
+        // WinRust replaces Explorer's desktop COM server. Read the documented Windows
+        // picture/monitor settings instead, so live-wallpaper discovery also gets a snapshot.
+        if crate::desktop::winrust_desktop_window().is_some() {
+            self.kept = None;
+            let (monitors, replaced) = monitors_of_windows(set_from.as_deref());
+            let snapshot = WallpaperSnapshot {
+                position: position_setting(),
+                background: background_setting(),
+                monitors,
+            };
+            let (pictures, windows_copies) = count_pictures(&snapshot.monitors);
+            note_read(&snapshot, ReadFacts {
+                asked_explorer: false, listed: 0, with_rectangle: 0, rect_error: 0,
+                monitors: snapshot.monitors.len() as u32, pictures, windows_copies, replaced,
+            });
+            return Ok(snapshot);
+        }
         // A file that is gone, or that is there and is no picture any more (overwritten in
         // place): Explorer cannot load either, and that is when a new object turns its record
         // over. A file that is another picture than the one Windows copied ([`shown_file`])

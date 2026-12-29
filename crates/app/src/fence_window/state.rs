@@ -1,3 +1,4 @@
+// Modified for the unofficial PecoFence-WinRust compatibility edition (2026-12-30).
 //! `FenceViewState`: everything one fence window knows about itself, plus its smallest accessors.
 
 use super::*;
@@ -2042,7 +2043,8 @@ impl FenceViewState {
     /// fence (its capsule counts) or a filter tag (it carries the count), and beside a tab
     /// strip only where every tab fits before it (`tabs_leave_count_room`).
     pub(super) fn shows_rolled_count(&self) -> bool {
-        !self.shows_tool()
+        !self.behavior.hide_rolled_count.get()
+            && !self.shows_tool()
             && self.dock.is_none()
             && self.title_count.is_none()
             && self.filter_tag.is_none()

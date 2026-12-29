@@ -1,3 +1,4 @@
+// Modified for the unofficial PecoFence-WinRust compatibility edition (2026-12-30).
 //! Theme / accent / backdrop / icon-variant / shadow / tray-glyph helpers and visual refresh.
 
 use super::live_wallpaper::{LIVE_REFRESH, LiveWallpaper};
@@ -1009,13 +1010,25 @@ pub(super) fn icon_variant_for(s: &pecofence_core::IconSettings) -> IconVariant 
     }
 }
 
+pub(super) fn resolved_fence_tint(f: &pecofence_core::Fence) -> Option<[u8; 3]> {
+    let a = f.appearance.as_ref()?;
+    if a.tint_system_accent {
+        systheme::accent_palette().map(|p| p.accent).or(a.tint_rgb)
+    } else {
+        a.tint_rgb
+    }
+}
+
 pub(super) fn fence_style_for(f: &pecofence_core::Fence) -> FenceStyle {
     let a = f.appearance.as_ref();
     let rgb = |c: [u8; 3]| pecofence_render::ColorF::from_rgba8(c[0], c[1], c[2], 0xFF);
     FenceStyle {
-        tint: a.and_then(|a| a.tint_rgb).map(rgb),
+        tint: resolved_fence_tint(f).map(rgb),
         tint_title_only: a.is_some_and(|a| a.tint_title_only),
         title_color: a.and_then(|a| a.title_rgb).map(rgb),
+        title_family: a.map(|a| a.title_family).unwrap_or_default(),
+        title_bar: a.and_then(|a| a.title_bar_rgb).map(rgb),
+        rolled_title_darkness: a.map(|a| if a.disable_rolled_title_darken { 0 } else { a.rolled_title_darkness_percent() }),
         title_size: match a.and_then(|a| a.title_size).unwrap_or_default() {
             TitleSize::Small => 0,
             TitleSize::Normal => 1,
@@ -1896,15 +1909,15 @@ impl App {
             .as_ref()
             .map(|c| c.fonts.clone())
             .unwrap_or_default();
-        let chosen = self.state.config.settings.font.clone();
-        let chosen = chosen.filter(|face| !face.trim().is_empty()).filter(|face| {
+        let installed_choice = |chosen: Option<String>| chosen.filter(|face| !face.trim().is_empty()).filter(|face| {
             let installed = pecofence_platform::fonts::font_family_exists(face);
             if !installed && say {
                 tracing::warn!(font = %face, "the chosen font is not installed; the built-in fonts stay");
             }
             installed
         });
-        let title_family = chosen.clone().or(fonts.title_family);
+        let title_family = fonts.title_family;
+        let chosen = installed_choice(self.state.config.settings.font.clone());
         let system = sysparams::icon_title_font();
         let text_scale = sysparams::text_scale_percent() as f32 / 100.0;
         // 图标名称字号, a step from the size the names have by themselves.
@@ -2146,6 +2159,13 @@ impl App {
         self.smart_editor_theme_changed(theme_changed.then_some((mode, theme.liquid_glass)));
         for w in self.fences.values() {
             w.set_theme(theme, backdrops.clone(), shadow);
+        }
+        if accent_changed {
+            let affected: Vec<_> = self.state.fences().iter().filter(|f| f.appearance.as_ref().is_some_and(|a| a.tint_system_accent)).map(|f| self.state.host_of(f.id)).collect();
+            for id in affected {
+                self.apply_fence_appearance(id);
+                self.refresh_fence(id);
+            }
         }
         // Leaving Liquid Glass stops the draws that would otherwise release old textures.
         self.ctx.bitmaps.borrow_mut().prune_wallpapers();

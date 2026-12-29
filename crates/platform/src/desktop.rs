@@ -1,3 +1,4 @@
+// Modified for the unofficial PecoFence-WinRust compatibility edition (2026-12-30).
 //! Desktop shell window discovery and z-order anchoring (plan §5.1 / §5.2).
 //!
 //! Two separate decisions, per the review:
@@ -29,6 +30,8 @@ pub enum HostKind {
     WorkerW,
     /// Fallback: root ancestor of the FolderView list view.
     ListViewRoot,
+    /// WinRust replacement desktop, only in the opt-in compatibility mode.
+    WinRust,
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -442,8 +445,60 @@ unsafe extern "system" fn enum_proc(hwnd: HWND, data: LPARAM) -> windows_core::B
     windows_core::BOOL(1)
 }
 
+/// Experimental WinRust support is deliberately opt-in; native Explorer stays unchanged.
+pub fn winrust_compat_requested() -> bool {
+    matches!(std::env::var("PECOFENCE_WINRUST_COMPAT").as_deref(), Ok("1"))
+}
+
+/// WinRust v0.9.0 exposes a top-level Progman named rs-desktop. Validate the hosting
+/// executable as well, so an unrelated Progman or a spoofed window title is not an anchor.
+pub fn winrust_desktop_window() -> Option<HWND> {
+    if !winrust_compat_requested() {
+        return None;
+    }
+    let class = to_wide("Progman");
+    let title = to_wide("rs-desktop");
+    // SAFETY: The two NUL-terminated UTF-16 strings live through the call.
+    let hwnd = unsafe {
+        FindWindowExW(None, None, PCWSTR(class.as_ptr()), PCWSTR(title.as_ptr()))
+    };
+    if hwnd.0.is_null() || !has_visible_surface(hwnd) {
+        return None;
+    }
+    let pid = window_pid(hwnd);
+    let image = crate::process::image_path(pid)?;
+    let name = image.file_name()?.to_str()?;
+    if !is_winrust_desktop_image(name) {
+        return None;
+    }
+    Some(hwnd)
+}
+
+fn is_winrust_desktop_image(name: &str) -> bool {
+    name.eq_ignore_ascii_case("rust-explorer.exe")
+}
+
+#[cfg(test)]
+#[test]
+fn winrust_desktop_image_requires_the_replacement_executable() {
+    assert!(is_winrust_desktop_image("rust-explorer.exe"));
+    assert!(is_winrust_desktop_image("Rust-Explorer.EXE"));
+    assert!(!is_winrust_desktop_image("explorer.exe"));
+    assert!(!is_winrust_desktop_image("rs-files.exe"));
+    assert!(!is_winrust_desktop_image("rust-explorer.exe.bak"));
+}
+
 /// Resolves the current desktop icon host. Never cache the result across events.
 pub fn resolve_icon_host(generation: Generation) -> Option<IconHost> {
+    if let Some(host) = winrust_desktop_window() {
+        // WinRust's optional DefView child is a wallpaper/input stand-in, not Explorer's
+        // FolderView. Do not expose it to native icon-control code.
+        return Some(IconHost {
+            host,
+            def_view: HWND::default(),
+            kind: HostKind::WinRust,
+        });
+    }
     let progman = shell_window();
     if progman.0.is_null() || class_name(progman) != "Progman" {
         return None;

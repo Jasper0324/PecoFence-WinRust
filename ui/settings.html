@@ -1,4 +1,5 @@
 <!doctype html>
+<!-- Modified for the unofficial PecoFence-WinRust compatibility edition (2026-12-30). -->
 <html lang="zh-CN">
 <head>
 <meta charset="utf-8">
@@ -180,6 +181,10 @@
   /* A title that wraps does not leave one character or a short word alone on its last line. */
   .card .t { text-wrap: pretty; }
   .card .actions { display: flex; flex-wrap: wrap; align-items: center; justify-content: flex-end; gap: 8px; max-width: 100%; }
+  .card .title-color-controls { flex-wrap: nowrap; }
+  .title-color-controls select { min-width: 124px; }
+  .title-color-controls input[type=color] { width: 36px; height: 32px; flex: none; padding: 3px; border: 1px solid var(--control-stroke); border-radius: var(--r-control); background: var(--control); cursor: pointer; }
+
   /* Controls that wrap under a long description stay on the right, as in Windows Settings. */
   .card:not(.stack) > :not(.l):not(.s) { margin-left: auto; }
   /* A row that a master switch greys out changes with that switch, not ahead of it. */
@@ -377,18 +382,24 @@
   .tile .cap::before { content: ""; width: 16px; height: 16px; flex: none; border-radius: 50%; border: 1px solid var(--control-strong); background: var(--control-alt); transition: border-width var(--faster) linear; }
   .tile:has(input:checked) .cap::before { border: 5px solid var(--accent); background: var(--on-accent); }
   .shot { position: relative; height: 112px; border-radius: 4px; overflow: hidden; display: grid; place-items: center;
-    background: repeating-linear-gradient(0deg, transparent 0 23px, #ffffff0d 23px 24px), repeating-linear-gradient(90deg, transparent 0 23px, #ffffff0d 23px 24px), var(--wall); }
+    --preview-wall: radial-gradient(ellipse at 9% 12%, #62e5d0 0%, #58b5c6 15%, transparent 42%), radial-gradient(ellipse at 96% 82%, #ffb575 0%, #e985bb 30%, transparent 62%), linear-gradient(145deg, #668bd8 0%, #7479c0 44%, #ab94e7 68%, #486fa7 100%);
+    background: var(--preview-wall); }
+  .shot::before { content: ""; position: absolute; inset: 0; pointer-events: none;
+    background: repeating-linear-gradient(145deg, transparent 0 19px, #ffffff25 19px 20px, transparent 20px 34px); }
   .mini-fence { position: relative; width: 84%; max-width: 230px; overflow: hidden; display: flex; flex-direction: column; }
   .tile-fluent .mini-fence { border-radius: 8px; background: var(--mini-panel); backdrop-filter: blur(14px) saturate(120%); border: 1px solid var(--mini-stroke); box-shadow: 0 8px 16px #0000003d; }
   .own-corners .tile .mini-fence { border-radius: var(--corners) !important; }
-  .tile-glass .mini-fence { border-radius: 16px; box-shadow: 0 12px 22px -8px #15162250, 0 3px 6px -2px #15162224; }
+  .tile-glass .mini-fence { border-radius: 16px; box-shadow: 0 12px 22px -8px #15162270, 0 3px 6px -2px #15162238; }
+  .tile-glass:not(.tile-ready) .mini-fence { background: #ffffff0d; }
   .tile-glass .mini-fence::before { content: ""; position: absolute; inset: 0; border-radius: inherit; pointer-events: none; z-index: 2;
-    padding: 1px; background: linear-gradient(145deg, #fffffff5, #ffffff25 36%, #53566338 58%, #ffffffcc 88%);
+    padding: 1.5px; background: linear-gradient(145deg, #fff, #ffffff8c 23%, #ffffff25 40%, #19244555 58%, #ffffff80 78%, #fff);
     mask: linear-gradient(#fff 0 0) content-box, linear-gradient(#fff 0 0); mask-composite: exclude; }
   .tile-glass .mini-fence::after { content: ""; position: absolute; inset: 1px; border-radius: inherit; pointer-events: none; z-index: 2;
-    background: radial-gradient(ellipse at var(--glass-light-x, 25%) 0, #ffffff10, transparent 55%);
-    box-shadow: inset 1px 2px 3px #ffffff50, inset -1px -2px 4px #383a471c, inset 0 -1px 1px #ffffff70; }
-  .preview-glass { position: absolute; inset: -20px; background: var(--glass-panel); backdrop-filter: blur(.65px) saturate(110%); pointer-events: none; }
+    background: radial-gradient(ellipse at var(--glass-light-x, 25%) 0, #ffffff38, transparent 48%), linear-gradient(167deg, #ffffff12, transparent 35%, transparent 75%, #ffffff1f);
+    box-shadow: inset 1px 2px 4px #ffffff8c, inset -2px -2px 5px #27364a42, inset 0 -1px 1px #ffffffac; }
+  .preview-glass { position: absolute; inset: -20px; background-color: var(--glass-panel);
+    background-image: repeating-linear-gradient(145deg, transparent 0 19px, #ffffff25 19px 20px, transparent 20px 34px), var(--preview-wall);
+    background-repeat: no-repeat; pointer-events: none; }
   .preview-title { position: relative; z-index: 1; padding: 7px 12px 0; font-size: 12px; line-height: 16px; font-weight: 600; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; text-align: var(--preview-title-align, left); }
   .tile-glass .preview-title { text-shadow: var(--glass-label-shadow); }
   .mini-items { position: relative; z-index: 1; display: flex; align-items: center; gap: 8px; padding: 8px 10px 10px; min-height: 52px; }
@@ -900,11 +911,11 @@
         <select data-bind="menuColor"><option value="followMode">跟随颜色模式</option><option value="light">浅色</option><option value="dark">深色</option></select></div>
       <div class="card" id="menuStyleCard"><div class="l"><span class="ic">&#xE8FD;</span><div><div class="t">菜单样式</div><div class="s">右键菜单和托盘菜单的样式。“紧凑”是 Windows 的经典样子；“Windows 11”的行更高，高亮带圆角，图标菜单里的剪切、复制、重命名和删除是一排按钮</div></div></div>
         <select data-bind="menuStyle"><option value="compact">紧凑</option><option value="windows11">Windows 11</option></select></div>
-      <div class="card"><div class="l"><span class="ic">&#xE8D3;</span><div><div class="t">文字颜色</div><div class="s">图标名称，以及标题颜色为“跟随主题”的栅栏标题和标签页。自动：看得见壁纸时，图标的名称用白字，和 Windows 桌面图标一样；列表、详细信息和有底色的栅栏按背后的明暗选深色或浅色</div></div></div>
+      <div class="card"><div class="l"><span class="ic">&#xE8D3;</span><div><div class="t">图标名称颜色</div><div class="s">仅影响栅栏内的文件、软件、文件夹名称。栅栏标题颜色在栅栏设置中调整。</div></div></div>
         <select data-bind="labelColor"><option value="auto">自动</option><option value="white">白色</option><option value="black">黑色</option></select></div>
       <div class="card"><div class="l"><span class="ic">&#xE8E4;</span><div><div class="t">标题对齐</div></div></div>
         <select data-bind="titleAlign"><option value="left">左对齐</option><option value="center">居中</option><option value="right">右对齐</option></select></div>
-      <div class="card"><div class="l"><span class="ic">&#xE8E9;</span><div><div class="t" id="fontTitle">字体</div><div class="s">栅栏标题、标签页和图标名称。默认：用主题文件里的字体，没有就跟随 Windows</div></div></div>
+      <div class="card"><div class="l"><span class="ic">&#xE8E9;</span><div><div class="t" id="fontTitle">图标名称字体</div><div class="s">只影响文件、软件和文件夹名称，不影响栅栏标题。</div></div></div>
         <select id="fontFamily" aria-labelledby="fontTitle"></select></div>
       <div class="card"><div class="l"><span class="ic">&#xE8C1;</span><div><div class="t">图标名称字号</div><div class="s">所有栅栏里图标名称的大小，列表和详细信息里的文字也一起变。“标准”和 Windows 桌面上的图标名称一样大</div></div></div>
         <select data-bind="labelSize"><option value="small">小</option><option value="normal">标准</option><option value="large">大</option><option value="extraLarge">特大</option></select></div>
@@ -973,6 +984,7 @@
       <h3>标题栏与标签页</h3>
       <div class="card"><div class="l"><span class="ic">&#xE737;</span><div><div class="t">鼠标悬停时才显示标题栏</div><div class="s">平时只显示图标，让桌面更清爽；每个栅栏可在“栅栏”页单独设置</div></div></div><div class="toggle" role="switch" tabindex="0" data-bind="rollUp.titleOnHover"></div></div>
       <div class="card"><div class="l"><span class="ic">&#xE70E;</span><div><div class="t">隐藏标题栏右侧的项目数和折叠箭头</div><div class="s">标题栏只显示名称；双击标题或用右键菜单收起和展开</div></div></div><div class="toggle" role="switch" tabindex="0" data-bind="rollUp.hideCountAndChevron"></div></div>
+      <div class="card"><div class="l"><span class="ic">&#xE70E;</span><div><div class="t">隐藏收起时的项目数量</div><div class="s">仅隐藏项目数量，保留展开和收起箭头。</div></div></div><div class="toggle" role="switch" tabindex="0" data-bind="rollUp.hideRolledCount"></div></div>
       <div class="card"><div class="l"><span class="ic">&#xE90C;</span><div><div class="t">标签栏位置</div><div class="s">有多个标签页时，标签排在标题栏里，或在栅栏左侧排成一列</div></div></div>
         <select data-bind="tabBar"><option value="top">顶部</option><option value="left">左侧</option></select></div>
       <div class="card"><div class="l"><span class="ic">&#xE7C3;</span><div><div class="t">鼠标悬停时切换标签页</div><div class="s">鼠标在标签页上停留片刻就切换过去，不用点击；切换过一次后，再移到别的标签页上会马上切换</div></div></div><div class="toggle" role="switch" tabindex="0" data-bind="rollUp.switchTabOnHover"></div></div>
@@ -1038,23 +1050,32 @@
       </div>
       <h3>外观</h3>
       <div class="card"><div class="l"><span class="ic">&#xE744;</span><div><div class="t">不透明度</div><div class="s">全透明：平时不显示玻璃，鼠标悬停时显示；收起后只留标题，鼠标移上去才显示玻璃。更透明：底色更淡。更厚实：多一层底色</div></div></div>
-        <select id="fenceOpacity" data-fence="opacity"><option value="transparent">全透明</option><option value="clear">更透明</option><option value="default">默认</option><option value="solid">更厚实</option></select></div>
+        <div class="slider"><input type="range" id="fenceOpacity" data-fence="opacityPercent"></div></div>
       <div class="card" id="fenceTransparentOnHover" hidden><div class="l"><span class="ic">&#xE962;</span><div><div class="t">鼠标移入时保持透明</div><div class="s">鼠标移到栅栏上时，玻璃和隐藏着的标题栏都不出现。按住标题栏原来的位置仍可拖动栅栏，拖动边缘仍可调整大小</div></div></div><div class="toggle" role="switch" tabindex="0" data-fence="transparentOnHover"></div></div>
       <div class="card"><div class="l"><span class="ic">&#xE790;</span><div><div class="t">色调</div><div class="s">给玻璃染上一层颜色，标签页的色条随之变化</div></div></div>
         <div class="swatches" id="fenceTintSwatches" role="radiogroup"></div>
         <select id="fenceTint" data-fence="tint" hidden><option value="">无</option></select></div>
+      <div class="card"><div class="l"><span class="ic">&#xE790;</span><div><div class="t">跟随 Windows 主题色</div><div class="s">自动使用系统当前的强调色，主题色变化时同步。</div></div></div><div class="toggle" role="switch" tabindex="0" data-fence="tintSystemAccent"></div></div>
       <div class="card" id="fenceTintTitleOnly"><div class="l"><span class="ic">&#xE737;</span><div><div class="t">只给标题栏上色</div><div class="s">关闭后，整个栅栏都会染上色调</div></div></div><div class="toggle" role="switch" tabindex="0" data-fence="tintTitleOnly"></div></div>
       <div class="card" id="fenceTabColor"><div class="l"><span class="ic">&#xE7C3;</span><div><div class="t">标签页颜色</div><div class="s">标签页文字下方那条色条的颜色，方便区分同一个栅栏里的标签页</div></div></div>
         <div class="swatches" id="fenceTabColorSwatches" role="radiogroup"></div>
         <select id="fenceTabColorSel" data-fence="tabColor" hidden><option value="">跟随色调</option></select></div>
       <div class="card"><div class="l"><span class="ic">&#xE8D2;</span><div><div class="t">标题颜色</div><div class="s keep">要跟随色调，请先选一种色调</div></div></div>
-        <select id="fenceTitleColor" data-fence="titleColor"><option value="theme">跟随主题</option><option value="tint">跟随色调</option><option value="white">白色</option><option value="black">黑色</option></select></div>
+        <div class="actions title-color-controls"><select id="fenceTitleColor" data-fence="titleColor"><option value="theme">跟随主题</option><option value="tint">跟随色调</option><option value="white">白色</option><option value="black">黑色</option></select>
+        <input type="color" id="fenceTitleCustomColor" aria-label="标题文字颜色" title="自定义颜色" value="#FFFFFF"></div></div>
       <div class="card"><div class="l"><span class="ic">&#xE8E9;</span><div><div class="t">标题字号</div><div class="s">栅栏标题和标签页文字的大小</div></div></div>
         <select id="fenceTitleSize" data-fence="titleSize"><option value="small">小</option><option value="normal">标准</option><option value="large">大</option><option value="extraLarge">特大</option></select></div>
+      <div class="card"><div class="l"><span class="ic">&#xE8D2;</span><div><div class="t">标题字体</div><div class="s">标题与标签页字体</div></div></div>
+        <select id="fenceTitleFamily" data-fence="titleFamily"><option value="theme">跟随主题</option><option value="segoeUi">Segoe UI</option><option value="microsoftYahei">Microsoft YaHei UI</option><option value="microsoftJhenghei">Microsoft JhengHei UI</option><option value="yuGothicUi">Yu Gothic UI</option><option value="meiryo">Meiryo UI</option><option value="arial">Arial</option><option value="consolas">Consolas</option><option value="timesNewRoman">Times New Roman</option></select></div>
+      <div class="card"><div class="l"><span class="ic">&#xE790;</span><div><div class="t">标题栏背景颜色</div><div class="s">独立于围栏色调</div></div></div>
+        <div class="actions"><input type="color" id="fenceTitleBarColor" aria-label="标题栏背景颜色" value="#808080"><button id="fenceTitleBarReset">跟随主题</button></div></div>
+      <div class="card"><div class="l"><span class="ic">&#xE793;</span><div><div class="t">收起时标题栏变暗</div><div class="s">展开栅栏后恢复原来的标题样式</div></div></div><div class="toggle" role="switch" tabindex="0" data-fence="darkenRolledTitle"></div></div>
+      <div class="card"><div class="l"><span class="ic">&#xE9E9;</span><div><div class="t">变暗强度</div><div class="s">0% 不变暗，100% 为黑色。关闭开关后仍会保留此设置</div></div></div><div class="slider"><input type="range" id="fenceRolledTitleDarkness" data-fence="rolledTitleDarkness"></div></div>
       <div class="card" id="fenceTextSize"><div class="l"><span class="ic">&#xE70B;</span><div><div class="t">文字大小</div><div class="s">栅栏里文字的大小</div></div></div>
         <select id="fenceTextSizeSel" data-fence="textSize"><option value="small">小</option><option value="normal">标准</option><option value="large">大</option><option value="extraLarge">特大</option></select></div>
       <div class="card"><div class="l"><span class="ic">&#xE737;</span><div><div class="t">显示标题栏</div><div class="s">鼠标悬停时显示：平时隐藏标题栏，鼠标移到栅栏上才出现。不显示：栅栏没有标题栏，按住上边缘可以拖动栅栏；标签页排在顶部时，鼠标移上去仍会出现</div></div></div>
         <select id="fenceTitleOnHover" data-fence="titleOnHover"><option value="default">跟随常规设置</option><option value="always">始终显示</option><option value="hover">鼠标悬停时显示</option><option value="never">不显示</option></select></div>
+      <div class="card" id="fenceTitleAll"><div class="l"><span class="ic">&#xE8C8;</span><div><div class="t">所有栅栏使用相同的标题样式</div><div class="s">只同步标题字体、字号、文字颜色和标题栏背景，保留其他外观。</div></div></div><button id="fenceTitleAllBtn">应用标题到所有栅栏</button></div>
       <div class="card" id="fenceLooksAll"><div class="l"><span class="ic">&#xE8C8;</span><div><div class="t">所有栅栏用同样的外观</div><div class="s">把上面的不透明度、色调、标题颜色、标题字号和标题栏设置用到其他栅栏</div></div></div><button id="fenceLooksAllBtn">应用到所有栅栏</button></div>
       <div id="fenceLayoutGroup">
       <h3>布局</h3>
@@ -1088,7 +1109,7 @@
       <div class="card" id="fenceHideEmpty"><div class="l"><span class="ic" data-alt="&#xE7B3;">&#xED1A;</span><div><div class="t">为空时自动隐藏</div><div class="s">里面没有图标时就不显示；桌面上一出现新图标，它会自己回来</div></div></div><div class="toggle" role="switch" tabindex="0" data-fence="hideWhenEmpty"></div></div>
       <div class="card" id="fenceDesktopLayout"><div class="l"><span class="ic">&#xE80A;</span><div><div class="t">像桌面一样排列</div><div class="s">图标像 Windows 桌面上一样从屏幕左上角一列一列往下排，绕开其他栅栏。关闭后“桌面”变回普通栅栏，可以移动和调整大小</div></div></div><div class="toggle" role="switch" tabindex="0" data-fence="desktopLayout"></div></div>
       <div class="card" id="fenceFreePlacement"><div class="l"><span class="ic" data-alt="&#xE759;">&#xE7C2;</span><div><div class="t">自由摆放</div><div class="s">图标拖到桌面上哪里，就停在哪个格子里，像 Windows 桌面关闭“自动排列图标”时一样。关闭后图标按顺序排列</div></div></div><div class="toggle" role="switch" tabindex="0" data-fence="freePlacement"></div></div>
-      <div class="card"><div class="l"><span class="ic">&#xE74A;</span><div><div class="t">停靠到屏幕顶部</div><div class="s">贴到屏幕顶边并收起，鼠标悬停时展开，像一个下拉抽屉</div></div></div><button id="fenceDock">停靠</button></div>
+      <div class="card"><div class="l"><span class="ic">&#xE74A;</span><div><div class="t">停靠到屏幕顶部</div><div class="s">贴到屏幕顶边并收起，鼠标悬停时展开，像一个下拉抽屉</div></div></div><div class="toggle" role="switch" tabindex="0" id="fenceDock" data-fence="dockTop" aria-label="停靠到屏幕顶部"></div></div>
       <div class="card" id="fenceDockSide"><div class="l"><span class="ic">&#xE90C;</span><div><div class="t">停靠到屏幕两侧</div><div class="s">收起时在屏幕边缘露出写着名称的细条，鼠标停在上面或点一下，栅栏就在旁边展开。把展开的栅栏拖离边缘，就不再停靠</div><button type="button" class="link" id="dockTimesLink">调整快慢</button></div></div>
         <select id="fenceDockSideSel" data-fence="dock"><option value="none">不停靠</option><option value="left">左侧</option><option value="right">右侧</option></select></div>
       <div class="card" id="fenceRaiseOnHover"><div class="l"><span class="ic">&#xE74A;</span><div><div class="t">悬停展开时显示在窗口前面</div><div class="s">收起的栅栏被鼠标悬停展开时，临时显示在普通窗口前面，鼠标移开后回到窗口下面；键盘焦点留在原窗口。停靠到屏幕两侧时默认打开：别的窗口盖住细条，鼠标停在屏幕边缘也能展开</div></div></div><div class="toggle" role="switch" tabindex="0" data-fence="raiseOnHover"></div></div>
@@ -1293,7 +1314,7 @@
   // gesture, nor for half a second after one when the host repeats a value the gesture sent.
   // set(value, true) switches subject (another fence) and drops a gesture. A gesture that already
   // sent values first gets its onChange, which still belongs to the old subject.
-  function slider(input, { min, max, step = 1, ticks = [], snap = 0, liveMs = 0, value = String, name = () => '', tick = name }) {
+  function slider(input, { min, max, step = 1, ticks = [], snap = 0, liveMs = 0, value = String, name = () => '', tick = name, unit = "px" }) {
     const track = document.createElement('div'), marks = document.createElement('div'), bubble = document.createElement('span');
     track.className = 'slider-track'; marks.className = 'slider-ticks'; bubble.className = 'slider-bubble';
     bubble.setAttribute('aria-hidden', 'true');
@@ -1336,7 +1357,7 @@
       input.value = v;
       input.style.setProperty('--fill', at(v));
       bubble.style.left = at(v);
-      const px = tf("{0} px", value(v)), preset = name(v);
+      const px = unit === "percent" ? value(v) : tf("{0} px", value(v)), preset = name(v);
       const b = document.createElement('b'), small = document.createElement('small');
       b.textContent = px; small.textContent = preset;
       bubble.replaceChildren(b, ...(preset ? [small] : []));
@@ -1436,7 +1457,9 @@
   });
   // 「自定义」 was picked in this window: it stays while the slider passes the size of a named one.
   let ownCorners = false;
-  const fenceSliders = new Map([fenceIconSize, fenceSpacing].map(s => [s.input, s]));
+  const fenceOpacity = slider(document.getElementById("fenceOpacity"), { min: 0, max: 100, step: 1, ticks: [0, 25, 50, 75, 100], liveMs: 100, value: v => v + "%", tick: v => v + "%", unit: "percent" });
+  const fenceRolledTitleDarkness = slider(document.getElementById("fenceRolledTitleDarkness"), { min: 0, max: 100, step: 1, ticks: [0, 25, 50, 75, 100], liveMs: 100, value: v => v + "%", tick: v => v + "%", unit: "percent" });
+  const fenceSliders = new Map([fenceIconSize, fenceSpacing, fenceOpacity, fenceRolledTitleDarkness].map(s => [s.input, s]));
   // Preview icon edge (px) for an icon size: the four menu sizes map to 21 / 26 / 31 / 36, and
   // other sizes interpolate between their neighbours.
   const PREVIEW_ICON = [[24, 18], [32, 21], [48, 26], [64, 31], [96, 36], [128, 40]];
@@ -1583,8 +1606,31 @@
 
   // 字体 (feedback #208): 默认, then the installed families the host lists, each in its own face;
   // a chosen family that is gone stays listed. Rebuilt only when the list changed.
+  // Keep the old preset keys for saved layouts, then offer every outline font Windows
+  // reports to the same settings host as the icon-name font picker.
+  function populateTitleFamilies(select, chosen) {
+    const presets = [['theme', t("\u9ed8\u8ba4")], ['segoeUi','Segoe UI'], ['microsoftYahei','Microsoft YaHei UI'],
+      ['microsoftJhenghei','Microsoft JhengHei UI'], ['yuGothicUi','Yu Gothic UI'], ['meiryo','Meiryo UI'],
+      ['arial','Arial'], ['consolas','Consolas'], ['timesNewRoman','Times New Roman']];
+    const keys = new Set(presets.slice(1).map(pair => pair[1].toLowerCase()));
+    const installed = (state.fontFamilies || []).filter(name => !keys.has(name.toLowerCase())).map(name => ['font:' + name, name]);
+    const choices = [...presets, ...installed];
+    if (chosen && !choices.some(pair => pair[0] === chosen)) choices.push([chosen, chosen.replace(/^font:/, '')]);
+    if ([...select.options].map(o => o.value).join('\n') !== choices.map(pair => pair[0]).join('\n')) {
+      select.replaceChildren(...choices.map(([key, label]) => {
+        const option = new Option(label, key);
+        if (key !== 'theme') option.style.fontFamily = '"' + label + '"';
+        return option;
+      }));
+    }
+    select.options[0].text = presets[0][1];
+  }
+
   function bindFont() {
-    const select = document.getElementById('fontFamily'), chosen = state.settings.font || '';
+    bindFontSelect('fontFamily', 'font');
+  }
+  function bindFontSelect(id, key) {
+    const select = document.getElementById(id), chosen = state.settings[key] || '';
     const names = [...(state.fontFamilies || [])];
     if (chosen && !names.includes(chosen)) names.push(chosen);
     const wanted = ['', ...names];
@@ -1600,8 +1646,8 @@
     select.options[0].text = t("默认");
     select.value = chosen;
     select.onchange = () => {
-      state.settings.font = select.value || null;
-      commit('font');
+      state.settings[key] = select.value || null;
+      commit(key);
     };
   }
 
@@ -1617,7 +1663,7 @@
     svg.style.cssText = 'position:absolute;width:0;height:0;pointer-events:none';
     svg.innerHTML = `<defs><filter id="liquid-preview" x="0" y="0" width="100%" height="100%" color-interpolation-filters="sRGB">
       <feImage result="map" preserveAspectRatio="none"/>
-      <feDisplacementMap in="SourceGraphic" in2="map" scale="28" xChannelSelector="R" yChannelSelector="G"/>
+      <feDisplacementMap in="SourceGraphic" in2="map" scale="38" xChannelSelector="R" yChannelSelector="G"/>
     </filter></defs>`;
     document.body.append(svg);
     const layer = document.createElement('span');
@@ -1625,7 +1671,7 @@
     layer.setAttribute('aria-hidden', 'true');
     layer.style.filter = 'url(#liquid-preview)';
     panel.prepend(layer);
-    liquidMap = { image: svg.querySelector('feImage'), size: '' };
+    liquidMap = { image: svg.querySelector('feImage'), layer, size: '' };
     panel.addEventListener('pointermove', e => {
       if (matchMedia('(prefers-reduced-motion: reduce)').matches) return;
       const rect = panel.getBoundingClientRect();
@@ -1640,6 +1686,13 @@
     if (!liquidMap || !plateWidth || !plateHeight) return;
     // Capture 20px beyond each edge so outward refraction has actual background to sample.
     const width = plateWidth + 40, height = plateHeight + 40;
+    // Copy the same preview wallpaper behind the lens at the same coordinates so the
+    // displacement bends actual colour boundaries instead of just a translucent wash.
+    const shot = panel.closest('.shot');
+    if (shot) {
+      liquidMap.layer.style.backgroundSize = shot.clientWidth + 'px ' + shot.clientHeight + 'px';
+      liquidMap.layer.style.backgroundPosition = (20 - panel.offsetLeft) + 'px ' + (20 - panel.offsetTop) + 'px';
+    }
     const size = width + ':' + height;
     if (liquidMap.size === size) return;
     const canvas = document.createElement('canvas');
@@ -2988,6 +3041,28 @@
       option.dataset.custom = 'true'; sel.add(option);
     }
   }
+  function bindTitleColorPicker(select, fence, key) {
+    const picker = document.getElementById('fenceTitleCustomColor');
+    const asHex = value => /^[0-9A-F]{6}$/i.test(value || '') ? '#' + value : null;
+    const preview = () => asHex(select.value) ||
+      (select.value === 'black' ? '#000000' : select.value === 'white' ? '#FFFFFF' :
+        select.value === 'tint' ? (asHex(fence.tint) || (fence.tintSystemAccent ? state.accent : null)) :
+        null) || (state.themeMode === 'light' ? '#000000' : '#FFFFFF');
+    if (document.activeElement !== picker || picker.dataset.scope !== key) picker.value = preview();
+    picker.dataset.scope = key;
+    const selectChange = select.onchange;
+    select.onchange = event => {
+      picker.value = preview();
+      selectChange?.(event);
+    };
+    picker.onchange = () => {
+      const hex = picker.value.slice(1).toUpperCase();
+      const value = hex === '000000' ? 'black' : hex === 'FFFFFF' ? 'white' : hex;
+      ensureOption(select, value === hex ? hex : '', t("自定义 #") + hex);
+      select.value = value;
+      select.dispatchEvent(new Event('change', { bubbles: true }));
+    };
+  }
   // A new state can have deleted, merged or split fences. fenceSel moves to a fence that exists
   // (one of the edited ones if any is left). A list of edited fences keeps those that exist; it
   // ends, back to one fence, when fewer than two are left or when it no longer holds every tab
@@ -3246,7 +3321,7 @@
     const tabSel = document.querySelector('[data-fence=tabColor]');
     const tabPalette = `<option value="">${esc(t("跟随色调"))}</option>` + palette.slice(palette.indexOf('</option>') + 9);
     if (tabSel.innerHTML !== tabPalette) tabSel.innerHTML = tabPalette;
-    reveal(document.getElementById('fenceTintTitleOnly'), !!f.tint);
+    reveal(document.getElementById('fenceTintTitleOnly'), !!f.tint || !!f.tintSystemAccent);
     // 鼠标移入时保持透明 is about the plate that 全透明 shows under the pointer.
     reveal(document.getElementById('fenceTransparentOnHover'), f.opacity === 'transparent');
     // A fence is left out of 图标融入背景 only while the setting is on.
@@ -3256,18 +3331,20 @@
       const prop = el.dataset.fence;
       // While several fences are edited, a row they share is drawn after this loop.
       if (batch && batchFenceTargets(scope, prop).length) return;
-      const cur = prop === 'portalNavigate' ? !!(f.portal && f.portal.navigate) : prop === 'portalTitleIcon' ? !!((f.portal || f.smart || {}).titleIcon) : f[prop];
+      const cur = prop === 'portalNavigate' ? !!(f.portal && f.portal.navigate) : prop === 'portalTitleIcon' ? !!((f.portal || f.smart || {}).titleIcon) : fenceOptionValue(f, prop);
       if (el.classList.contains('toggle')) {
         el.classList.remove('mixed'); el.setAttribute('role', 'switch');
         el.classList.toggle('on', !!cur); el.setAttribute('aria-checked', String(!!cur));
         el.onclick = () => { const on = !el.classList.contains('on'); el.classList.toggle('on', on); el.setAttribute('aria-checked', String(on)); setFence(f.id, prop, on); };
         keyToggle(el);
       } else if (el.tagName === 'SELECT') {
-        const value = cur == null ? '' : String(cur);
+        const value = cur == null ? (prop === 'titleFamily' ? 'theme' : '') : String(cur);
+        if (prop === 'titleFamily') populateTitleFamilies(el, value);
         if (prop === 'tint' || prop === 'tabColor') ensureOption(el, value, t("自定义 #") + value);
         if (prop === 'titleColor') { ensureOption(el, /^[0-9A-F]{6}$/i.test(value) ? value : '', t("自定义 #") + value); el.querySelector('[value=tint]').disabled = !f.tint; el.closest('.card').querySelector('.s').hidden = !!f.tint; }
         el.value = value;
         el.onchange = () => setFence(f.id, prop, prop === 'labelLines' ? Number(el.value) : prop === 'tint' || prop === 'tabColor' ? (el.value || null) : el.value);
+        if (prop === 'titleColor') bindTitleColorPicker(el, f, f.id);
       } else if (fenceSliders.has(el)) {
         // Another fence's value replaces whatever the slider still holds.
         const s = fenceSliders.get(el);
@@ -3283,10 +3360,18 @@
     });
     renderSwatches(fenceTintSwatches, tintSel, 'fenceTint');
     renderSwatches(fenceTabColorSwatches, tabSel, 'tabColor');
+    const titleBar = document.getElementById('fenceTitleBarColor');
+    const titleBarReset = document.getElementById('fenceTitleBarReset');
+    const hexColor = value => /^[0-9A-F]{6}$/i.test(value || '') ? '#' + value : null;
+    if (document.activeElement !== titleBar) titleBar.value = hexColor(f.titleBarColor) || '#808080';
+    titleBar.onchange = () => setFence(f.id, 'titleBarColor', titleBar.value);
+    titleBarReset.disabled = !f.titleBarColor;
+    titleBarReset.onclick = () => setFence(f.id, 'titleBarColor', null);
+
     // 应用到所有栅栏: shown while another fence would take something, and not for 「桌面」
     // arranged like the desktop, whose plate, title and view nothing shows.
     const deskLike = f.kind === 'inbox' && f.desktopLayout && !f.tabbed;
-    for (const [card, props] of [['fenceLooksAll', LOOKS_PROPS], ['fenceLayoutAll', LAYOUT_PROPS]]) {
+    for (const [card, props] of [['fenceTitleAll', TITLE_ONLY_PROPS], ['fenceLooksAll', LOOKS_PROPS], ['fenceLayoutAll', LAYOUT_PROPS]]) {
       document.getElementById(card).hidden = deskLike || !applyTargets(f, props).length;
       document.getElementById(card + 'Btn').onclick = () => applyToAll(f, props);
     }
@@ -3303,11 +3388,11 @@
     use.onclick = () => { send({ type: 'setNewFences', id: f.id }); toast(t("以后新建的栅栏会用这些设置")); };
     clear.hidden = !kept;
     clear.onclick = () => { send({ type: 'setNewFences', id: null }); toast(t("以后新建的栅栏恢复为默认的外观和布局")); };
+    document.getElementById('fenceDock').closest('.card').hidden = deskLike;
     document.getElementById('fenceDockSide').hidden = deskLike;
     const times = document.getElementById('dockTimesLink');
     times.hidden = !f.dock || f.dock === 'none';
     times.onclick = () => openSearchHit({ page: 'general', card: document.querySelector('#dockTimes .card') });
-    document.getElementById('fenceDock').onclick = () => { setFence(f.id, 'dockTop', null); toast(t("已停靠到屏幕顶部")); };
     // 在哪个虚拟桌面显示: once there is more than one desktop; 「桌面」 shows on every one.
     const desktops = state.virtualDesktops || [];
     const bound = f.virtualDesktops || [];
@@ -3326,15 +3411,17 @@
   // each fence had. The tint comes before the title colour, which can follow it. 「桌面」 while
   // arranged like the desktop has no plate, title or view of its own and is left out; tool
   // fences take the looks only.
-  const LOOKS_PROPS = ['opacity', 'transparentOnHover', 'tint', 'tintTitleOnly', 'titleColor', 'titleSize', 'titleOnHover'];
+  const fenceOptionValue = (f, prop) => f[prop] ?? (prop === 'darkenRolledTitle' ? true : prop === 'rolledTitleDarkness' ? 30 : null);
+  const TITLE_ONLY_PROPS = ['titleColor', 'titleSize', 'titleFamily', 'titleBarColor', 'darkenRolledTitle', 'rolledTitleDarkness'];
+  const LOOKS_PROPS = ['opacityPercent', 'transparentOnHover', 'tint', 'tintSystemAccent', 'tintTitleOnly', 'titleColor', 'titleSize', 'titleFamily', 'titleBarColor', 'darkenRolledTitle', 'rolledTitleDarkness', 'titleOnHover'];
   const LAYOUT_PROPS = ['layout', 'sort', 'sortOrder', 'foldersFirst', 'iconSize', 'spacingPx', 'labelLines', 'iconAlign'];
   const applyTargets = (src, props) => (state.fences || []).filter(x => x.id !== src.id
     && !(x.kind === 'inbox' && x.desktopLayout && !x.tabbed) && !(props === LAYOUT_PROPS && x.tool));
   // The program resets a fence's 排序方向 when its 排序方式 changes. So 排序方向 is always sent
   // together with a changed 排序方式, also when both fences have the same 排序方向 now.
   const applyToAllChanges = (src, props) => applyTargets(src, props).flatMap(x => props
-    .filter(p => JSON.stringify(x[p] ?? null) !== JSON.stringify(src[p] ?? null) || (p === 'sortOrder' && x.sort !== src.sort))
-    .map(p => ({ id: x.id, prop: p, value: src[p] ?? null, old: x[p] ?? null })));
+    .filter(p => JSON.stringify(fenceOptionValue(x, p)) !== JSON.stringify(fenceOptionValue(src, p)) || (p === 'sortOrder' && x.sort !== src.sort))
+    .map(p => ({ id: x.id, prop: p, value: fenceOptionValue(src, p), old: fenceOptionValue(x, p) })));
   function applyToAll(src, props) {
     const changes = applyToAllChanges(src, props);
     const fences = new Set(changes.map(c => c.id)).size;
@@ -3355,7 +3442,7 @@
   // so a fence that was left out stays left out.
   const BATCH_ICONS = [...LAYOUT_PROPS, 'blendIcons'];
   const BATCH_PROPS = [...BATCH_LOOKS, ...BATCH_ICONS, ...BATCH_BEHAVIOUR];
-  const WINDOW_FENCE_PROPS = new Set(['opacity', 'transparentOnHover', 'tint', 'tintTitleOnly', 'titleOnHover', 'locked', 'excludeFromQuickHide', 'expandUpward']);
+  const WINDOW_FENCE_PROPS = new Set(['titleFamily', 'titleBarColor', 'darkenRolledTitle', 'rolledTitleDarkness', 'opacityPercent', 'transparentOnHover', 'tint', 'tintSystemAccent', 'tintTitleOnly', 'titleOnHover', 'locked', 'excludeFromQuickHide', 'expandUpward']);
   const desktopIconsFence = f => !!f.desktopLayout && !f.tabbed;
   const iconsShown = f => !(f.layout === 'list' || f.layout === 'details') || (!!f.desktopLayout && !f.tabbed);
   // Whether a fence of this kind has the property at all: 「桌面」 arranged like the desktop has
@@ -3368,7 +3455,7 @@
   // 文字大小 on notes and script fences, 只给标题栏上色 with a tint, 鼠标移入时保持透明 with 全透明,
   // 图标名称 where icons show.
   const batchNowHas = (f, prop) => (prop !== 'textSize' || ['note', 'script'].includes(f.tool?.kind))
-    && (prop !== 'tintTitleOnly' || !!f.tint) && (prop !== 'transparentOnHover' || f.opacity === 'transparent')
+    && (prop !== 'tintTitleOnly' || !!f.tint || !!f.tintSystemAccent) && (prop !== 'transparentOnHover' || f.opacity === 'transparent')
     && (prop !== 'labelLines' || iconsShown(f)) && (prop !== 'blendIcons' || !!state.settings.icons.chameleon);
   const oncePerWindow = (fences, prop) => WINDOW_FENCE_PROPS.has(prop) ? [...new Map(fences.map(f => [windowOfFence(f), f])).values()] : fences;
   const fenceChangeId = (f, prop) => WINDOW_FENCE_PROPS.has(prop) ? windowOfFence(f) : f.id;
@@ -3390,8 +3477,8 @@
       card.classList.remove('scope-hidden', 'disabled');
       card.hidden = false;
       card.style.display = '';
-      const value = targets[0][prop] ?? null;
-      const mixed = targets.some(f => (f[prop] ?? null) !== value);
+      const value = fenceOptionValue(targets[0], prop);
+      const mixed = targets.some(f => fenceOptionValue(f, prop) !== value);
       const apply = next => sendFenceBatch(prop, targets, next);
       if (el.classList.contains('toggle')) {
         el.classList.toggle('on', !mixed && !!value);
@@ -3402,6 +3489,7 @@
         keyToggle(el);
       } else if (el.tagName === 'SELECT') {
         el.disabled = false;
+        if (prop === 'titleFamily') populateTitleFamilies(el, mixed ? '' : value);
         if (prop === 'tint') ensureOption(el, mixed ? '' : value, t("自定义 #") + value);
         if (prop === 'titleColor') {
           ensureOption(el, !mixed && /^[0-9A-F]{6}$/i.test(value || '') ? value : '', t("自定义 #") + value);
@@ -3414,10 +3502,11 @@
           option.disabled = true;
           el.prepend(option);
         }
-        el.value = mixed ? '__mixed' : value ?? '';
+        el.value = mixed ? '__mixed' : value ?? (prop === 'titleFamily' ? 'theme' : '');
         el.onchange = () => {
           if (el.value !== '__mixed') apply(prop === 'labelLines' ? Number(el.value) : prop === 'tint' ? el.value || null : el.value);
         };
+        if (prop === 'titleColor') bindTitleColorPicker(el, targets[0], targets.map(f => f.id).join('|'));
       } else if (fenceSliders.has(el)) {
         // A new value from the state replaces what the slider holds only when the edited fences
         // changed: a state that arrives during a drag leaves the drag alone. No live ticks: the
@@ -3467,12 +3556,12 @@
   // moves that fence's title bar, which 撤销 could not take back. A fence that is gone since
   // the row was drawn is left out.
   function sendFenceBatch(prop, targets, next) {
-    targets = targets.map(f => fenceById(f.id)).filter(f => f && (typeof next !== 'boolean' || !!f[prop] !== next));
+    targets = targets.map(f => fenceById(f.id)).filter(f => f && (typeof next !== 'boolean' || !!fenceOptionValue(f, prop) !== next));
     if (!targets.length) return;
     const windows = new Set(targets.map(windowOfFence));
     // The fences 撤销 sets back: these, and for a window's property every tab of it.
     const back = WINDOW_FENCE_PROPS.has(prop) ? (state.fences || []).filter(f => windows.has(windowOfFence(f))) : targets;
-    const undo = [...targets.map(f => ({ id: fenceChangeId(f, prop), prop, value: f[prop] ?? null })),
+    const undo = [...targets.map(f => ({ id: fenceChangeId(f, prop), prop, value: fenceOptionValue(f, prop) })),
       ...back.flatMap(f => batchAlsoChanges(f, prop, next).map(p => ({ id: fenceChangeId(f, p), prop: p, value: f[p] ?? null })))];
     const windowThen = new Map(undo.map(c => [c.id, windowOfFence(fenceById(c.id))]));
     send({ type: 'setFences', what: 'batch', changes: targets.map(f => ({ id: fenceChangeId(f, prop), prop, value: next })) });

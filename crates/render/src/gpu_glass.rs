@@ -1,3 +1,4 @@
+// Modified for the unofficial PecoFence-WinRust compatibility edition (2026-12-30).
 //! GPU glass over a shared wallpaper texture. Movement only updates a transform:
 //! the displacement field, specular ring, source upload and effect graph stay resident.
 use crate::{Image, MonitorBackdrop, gpu_bindings as b, theme::Lens};
@@ -10,7 +11,7 @@ use windows_core::{Interface, Result};
 
 /// How much Liquid Glass frosts a live wallpaper frame, in DIPs. The still path applies the
 /// same blur on the CPU (`MonitorRecipe::show_live`).
-pub const LIVE_FROST_DIP: f32 = 3.0;
+pub const LIVE_FROST_DIP: f32 = 1.2;
 
 /// A live wallpaper window's latest frame, on the renderer's Direct3D device.
 #[derive(Clone, Copy, Debug)]
@@ -302,7 +303,7 @@ pub struct Stats {
 
 /// kube.io's SVG chain: displace the backdrop once, let a strongly saturated copy of the
 /// refracted backdrop show through the specular ring, then light the ring itself.
-const RIM_SATURATION: f32 = 6.0;
+const RIM_SATURATION: f32 = 3.2;
 /// The most a plate's lens map is stretched or squeezed in height while a title row glides
 /// (`GpuGlass::draw`'s `rest_h`): a 36 DIP row over a plate 150 DIP high or more.
 const MAX_STRETCH: f32 = 1.33;

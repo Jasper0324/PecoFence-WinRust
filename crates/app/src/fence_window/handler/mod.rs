@@ -1,3 +1,4 @@
+// Modified for the unofficial PecoFence-WinRust compatibility edition (2026-12-30).
 //! Window procedure: `HandlerCtx` (the closure state) and the message dispatch; the per-message bodies live in the child modules.
 
 use super::*;
@@ -263,10 +264,18 @@ pub(super) fn put_back(view: &ViewCell, hwnd: HWND, rect: RECT) {
 /// the place it began at. Counted from the pointer's arrival, a pointer on its way to another
 /// fence opened every rolled fence it crossed: it is 60 to 90 ms on a 36 px title row at 400
 /// to 600 px a second, and the short wait is 50 ms (GitHub #307).
-pub(super) fn arm_peek_open(h: &HandlerCtx, hwnd: HWND, docked: bool) {
+pub(super) fn arm_peek_open(h: &HandlerCtx, hwnd: HWND, docked: bool, top_edge: bool) {
     let pt = window::cursor_pos();
     if !h.peek_armed.replace(true) {
         let (ms, quick) = h.behavior.peek_open_wait(hwnd, docked);
+        // Side-dock dwell stays configurable. Top shelves respond after a ~45 ms arrival
+        // instead of waiting the system hover time, while the short next-strip rest still
+        // prevents a pass across several titles from opening all of them.
+        let ms = if top_edge && !docked {
+            ms.min(EDGE_PEEK_OPEN_MS)
+        } else {
+            ms
+        };
         h.peek_rest.set(quick.then(|| (pt, ms, 0, Instant::now())));
         window::set_timer(hwnd, TIMER_PEEK_OPEN, ms);
     } else if let Some((at, ms, again, _)) = h.peek_rest.get() {

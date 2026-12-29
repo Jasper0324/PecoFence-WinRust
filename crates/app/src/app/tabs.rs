@@ -1,6 +1,8 @@
+// Modified for the unofficial PecoFence-WinRust compatibility edition (2026-12-30).
 //! Tab strip model on the app side: tab view list, reorder, detach (tear-off), switch.
 
 use super::*;
+use super::visuals::resolved_fence_tint;
 
 impl App {
     /// Tab strip of a host window: the host first, then its hosted fences.
@@ -10,9 +12,7 @@ impl App {
         let bound = window.is_some_and(|h| !h.virtual_desktops.is_empty());
         // 标签页颜色 on 「跟随色调」 is the tint the settings show for the tab: its window's
         // (feedback #385). A tab that was a tinted fence brings that colour with it.
-        let window_tint = window
-            .and_then(|h| h.appearance.as_ref())
-            .and_then(|a| a.tint_rgb);
+        let window_tint = window.and_then(resolved_fence_tint);
         self.state
             .tabs_of(host)
             .into_iter()
@@ -23,7 +23,8 @@ impl App {
                 // A navigated portal's tab names the subfolder actually shown / dropped into.
                 title: self.filter_title(f.id, self.state.display_title(f)),
                 color: (f.appearance.as_ref())
-                    .and_then(|a| a.tab_rgb.or(a.tint_rgb))
+                    .and_then(|a| a.tab_rgb)
+                    .or_else(|| resolved_fence_tint(f))
                     .or(window_tint),
                 title_size: fence_style_for(f).title_size,
                 title_color: fence_style_for(f).title_color,

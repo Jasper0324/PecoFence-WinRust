@@ -1,0 +1,3051 @@
+diff --git a/crates/app/src/anchor.rs b/crates/app/src/anchor.rs
+index d416222..140718a 100644
+--- a/crates/app/src/anchor.rs
++++ b/crates/app/src/anchor.rs
+@@ -1,3 +1,4 @@
++// Modified for the unofficial PecoFence-WinRust compatibility edition (2026-12-30).
+ //! Desktop z-order anchoring and "Show desktop" survival (plan §5.1, §5.2).
+ 
+ use crate::commands::WM_APP_SET_VISIBLE;
+@@ -1044,7 +1045,8 @@ impl DesktopAnchor {
+     /// meanwhile. A hook on the z-order changes Explorer makes reports the raise itself. Installed
+     /// for the Explorer that runs now; `ensure_anchored` installs it again after a restart.
+     fn sync_reorder_hook(&mut self) {
+-        let pid = desktop::window_pid(desktop::shell_window());
++        let host = desktop::winrust_desktop_window().unwrap_or_else(desktop::shell_window);
++        let pid = desktop::window_pid(host);
+         if pid == 0 || self.reorder_hook.as_ref().is_some_and(|(p, _)| *p == pid) {
+             return;
+         }
+@@ -3612,6 +3614,10 @@ impl DesktopAnchor {
+     /// out with the marker: the retries (`pending`) find the icons hidden and adopt them, and
+     /// send no second toggle meanwhile.
+     pub fn hide_desktop_icons(&mut self) -> bool {
++        if desktop::winrust_compat_requested() {
++            // WinRust owns its icon visibility. Do not write a PecoFence recovery marker.
++            return false;
++        }
+         let wait = ICONS_QUICK_WAIT;
+         if self.host.is_none() {
+             self.host = desktop::resolve_icon_host(self.generation);
+@@ -3759,6 +3765,10 @@ impl DesktopAnchor {
+     /// Requests hiding; if it cannot be done now (Explorer not ready) keeps retrying from
+     /// ensure_anchored until it works or the retry budget is spent.
+     pub fn request_hide_desktop_icons(&mut self) -> bool {
++        if desktop::winrust_compat_requested() {
++            self.icons.pending = false;
++            return false;
++        }
+         // Set again by a hide that is asked and only not done within its own short waits.
+         self.icons.pending = false;
+         if self.hide_desktop_icons() {
+@@ -4037,6 +4047,9 @@ impl DesktopAnchor {
+     /// (「Windows 桌面图标」 shown or `--no-hide-icons`): shows them again. The kept marker
+     /// stays while Explorer does not answer, so the next start tries again.
+     pub fn show_kept_desktop_icons(&mut self) {
++        if desktop::winrust_compat_requested() {
++            return;
++        }
+         let kept = self.icons.kept.clone();
+         if !kept.exists() {
+             return;
+diff --git a/crates/app/src/app/fence_options.rs b/crates/app/src/app/fence_options.rs
+index 3e43086..b7b2fe5 100644
+--- a/crates/app/src/app/fence_options.rs
++++ b/crates/app/src/app/fence_options.rs
+@@ -1,3 +1,4 @@
++// Modified for the unofficial PecoFence-WinRust compatibility edition (2026-12-30).
+ //! Per-fence options shared by the fence context menu and the settings page's 「栅栏」 tab:
+ //! one setter per property (state + window + anchor + save) and the page protocol
+ //! (`fences[]` details in the state JSON, `setFence` messages, `showFence` navigation).
+@@ -87,13 +88,20 @@ pub(super) const FENCE_PROPS: &[&str] = &[
+     "expandUpward",
+     "raiseOnHover",
+     "dock",
++    "dockTop",
+     "excludeFromQuickHide",
+     "opacity",
++    "opacityPercent",
+     "tint",
++    "tintSystemAccent",
+     "tintTitleOnly",
+     "tabColor",
+     "titleColor",
+     "titleSize",
++    "titleFamily",
++    "titleBarColor",
++    "darkenRolledTitle",
++    "rolledTitleDarkness",
+     "textSize",
+     "titleOnHover",
+     "transparentOnHover",
+@@ -217,16 +225,22 @@ pub(super) enum FenceProp {
+     RaiseOnHover(bool),
+     /// 停靠到屏幕两侧.
+     Dock(Option<HorizontalAnchor>),
++    DockTop(bool),
+     ExcludeFromQuickHide(bool),
+     /// None = the global default; otherwise a preset (`OPACITY_CLEAR` / `_SOLID` / `_NONE`).
+     Opacity(Option<f32>),
+     Tint(Option<[u8; 3]>),
++    TintSystemAccent(bool),
+     TintTitleOnly(bool),
+     /// None = the tab's tint.
+     TabColor(Option<[u8; 3]>),
+     TitleColor(TitleColorChoice),
+     /// None = normal.
+     TitleSize(Option<TitleSize>),
++    TitleFamily(pecofence_core::TitleFamily),
++    TitleBarColor(Option<[u8; 3]>),
++    DarkenRolledTitle(bool),
++    RolledTitleDarkness(u8),
+     /// 文字大小 of a note or script fence (None = normal).
+     TextSize(Option<TitleSize>),
+     /// 「显示标题栏」 (`titleOnHover`).
+@@ -375,6 +389,7 @@ pub(super) fn parse_fence_prop(
+             Some("none") => None,
+             _ => return Err(bad(&["left", "right", "none"])),
+         }),
++        "dockTop" => FenceProp::DockTop(as_bool()?),
+         "excludeFromQuickHide" => FenceProp::ExcludeFromQuickHide(as_bool()?),
+         "opacity" => {
+             const ALLOWED: &[&str] = &["default", "clear", "solid", "transparent"];
+@@ -386,6 +401,11 @@ pub(super) fn parse_fence_prop(
+                 _ => return Err(bad(ALLOWED)),
+             })
+         }
++        "opacityPercent" => {
++            let n = value.as_u64().filter(|&v| v <= 100).ok_or_else(|| bad(&["0..100"]))?;
++            FenceProp::Opacity(Some(n as f32 * OPACITY_SOLID / 100.0))
++        }
++        "tintSystemAccent" => FenceProp::TintSystemAccent(as_bool()?),
+         "tint" | "tabColor" => {
+             const ALLOWED: &[&str] = &["#RRGGBB", "null"];
+             let rgb = match value {
+@@ -411,6 +431,25 @@ pub(super) fn parse_fence_prop(
+                 other => TitleColorChoice::Rgb(parse_hex(other).ok_or_else(|| bad(ALLOWED))?),
+             })
+         }
++        "titleFamily" => {
++            const ALLOWED: &[&str] = &["theme", "segoeUi", "microsoftYahei", "microsoftJhenghei", "yuGothicUi", "meiryo", "arial", "consolas", "timesNewRoman", "font:<installed font family>"];
++            let family = as_str(ALLOWED)?;
++            FenceProp::TitleFamily(pecofence_core::TitleFamily::parse(family).ok_or_else(|| bad(ALLOWED))?)
++        }
++        "darkenRolledTitle" => FenceProp::DarkenRolledTitle(as_bool()?),
++        "rolledTitleDarkness" => {
++            let n = value.as_u64().filter(|&v| v <= 100).ok_or_else(|| bad(&["0..100"]))?;
++            FenceProp::RolledTitleDarkness(n as u8)
++        }
++        "titleBarColor" => {
++            const ALLOWED: &[&str] = &["#RRGGBB", "null"];
++            FenceProp::TitleBarColor(match value {
++                serde_json::Value::Null => None,
++                serde_json::Value::String(s) if s.is_empty() => None,
++                serde_json::Value::String(s) => Some(parse_hex(s).ok_or_else(|| bad(ALLOWED))?),
++                _ => return Err(bad(ALLOWED)),
++            })
++        }
+         "titleSize" | "textSize" => {
+             const ALLOWED: &[&str] = &["small", "normal", "large", "extraLarge"];
+             let size = match as_str(ALLOWED)? {
+@@ -833,6 +872,7 @@ impl App {
+ 
+     pub(super) fn set_fence_tint(&mut self, fence: FenceId, tint: Option<[u8; 3]>) {
+         let host = self.state.host_of(fence);
++        self.state.set_tint_system_accent(host, false);
+         let (old_tint, mut title_rgb, title_size) = self.style_of(host);
+         let follow = title_rgb.is_some() && title_rgb == old_tint;
+         if follow {
+@@ -858,6 +898,14 @@ impl App {
+         self.set_fence_style(fence, tint, title_rgb, title_size);
+     }
+ 
++    pub(super) fn set_fence_tint_system_accent(&mut self, fence: FenceId, on: bool) {
++        let host = self.state.host_of(fence);
++        self.state.set_tint_system_accent(host, on);
++        self.apply_fence_appearance(host);
++        self.refresh_fence(host);
++        self.schedule_save();
++    }
++
+     pub(super) fn set_fence_tint_title_only(&mut self, fence: FenceId, on: bool) {
+         let host = self.state.host_of(fence);
+         self.state.set_tint_title_only(host, on);
+@@ -1094,13 +1142,20 @@ impl App {
+             "expandUpward": h.expand_upward,
+             "raiseOnHover": h.raise_on_hover,
+             "dock": h.dock.map_or(serde_json::json!("none"), |d| serde_json::json!(d)),
++            "dockTop": self.is_top_docked(host_id),
+             "excludeFromQuickHide": h.exclude_from_quick_hide,
+             "opacity": opacity,
++            "opacityPercent": ((h.appearance.as_ref().and_then(|a| a.opacity).unwrap_or(1.0) / OPACITY_SOLID * 100.0).clamp(0.0, 100.0).round() as u32),
+             "tint": tint.map(hex),
++            "tintSystemAccent": h.appearance.as_ref().is_some_and(|a| a.tint_system_accent),
+             "tintTitleOnly": h.appearance.as_ref().is_some_and(|a| a.tint_title_only),
+             "tabColor": f.appearance.as_ref().and_then(|a| a.tab_rgb).map(hex),
+             "titleColor": title_color,
+             "titleSize": title_size,
++            "titleFamily": h.appearance.as_ref().map(|a| a.title_family).unwrap_or_default(),
++            "titleBarColor": h.appearance.as_ref().and_then(|a| a.title_bar_rgb).map(hex),
++            "darkenRolledTitle": !h.appearance.as_ref().is_some_and(|a| a.disable_rolled_title_darken),
++            "rolledTitleDarkness": h.appearance.as_ref().map(|a| a.rolled_title_darkness_percent()).unwrap_or(pecofence_core::DEFAULT_ROLLED_TITLE_DARKNESS),
+             // 文字大小 (note and script fences).
+             "textSize": size_name(f.appearance.as_ref().and_then(|a| a.text_size)),
+             "titleOnHover": title_on_hover,
+@@ -1142,7 +1197,7 @@ impl App {
+         if prop == "dockTop" {
+             // An action, not a property (the CLI has `fences.dockTop`); the page still sends
+             // it through `setFence`.
+-            self.dock_to_top(self.state.host_of(fence));
++            self.set_top_docked(fence, value.as_bool().unwrap_or(true));
+         } else {
+             match parse_fence_prop(prop, &value) {
+                 Ok(p) => {
+@@ -1180,11 +1235,17 @@ impl App {
+             "excludeFromQuickHide",
+             "expandUpward",
+             "opacity",
++            "opacityPercent",
+             "transparentOnHover",
+             "tint",
++            "tintSystemAccent",
+             "tintTitleOnly",
+             "titleColor",
+             "titleSize",
++            "titleFamily",
++            "titleBarColor",
++            "darkenRolledTitle",
++            "rolledTitleDarkness",
+             "textSize",
+             "titleOnHover",
+             "layout",
+@@ -1405,9 +1466,11 @@ impl App {
+                 self.schedule_save();
+             }
+             FenceProp::Dock(side) => self.set_fence_dock(fence, side),
++            FenceProp::DockTop(on) => self.set_top_docked(fence, on),
+             FenceProp::ExcludeFromQuickHide(on) => self.set_fence_quick_hide_excluded(fence, on),
+             FenceProp::Opacity(op) => self.set_fence_opacity(fence, op),
+             FenceProp::Tint(tint) => self.set_fence_tint(fence, tint),
++            FenceProp::TintSystemAccent(on) => self.set_fence_tint_system_accent(fence, on),
+             FenceProp::TintTitleOnly(on) => self.set_fence_tint_title_only(fence, on),
+             FenceProp::TabColor(rgb) => self.set_fence_tab_color(fence, rgb),
+             FenceProp::TitleColor(choice) => {
+@@ -1424,6 +1487,27 @@ impl App {
+                 let (_, title_rgb, _) = self.style_of(fence);
+                 self.set_fence_title_style(fence, title_rgb, size);
+             }
++            FenceProp::TitleFamily(family) => {
++                self.state.set_title_family(host, family);
++                self.apply_fence_appearance(host);
++                self.refresh_fence(host);
++                self.schedule_save();
++            }
++            FenceProp::DarkenRolledTitle(on) => {
++                self.state.set_darken_rolled_title(host, on);
++                self.apply_fence_appearance(host);
++                self.schedule_save();
++            }
++            FenceProp::RolledTitleDarkness(percent) => {
++                self.state.set_rolled_title_darkness(host, percent);
++                self.apply_fence_appearance(host);
++                self.schedule_save();
++            }
++            FenceProp::TitleBarColor(color) => {
++                self.state.set_title_bar_color(host, color);
++                self.apply_fence_appearance(host);
++                self.schedule_save();
++            }
+             FenceProp::TextSize(size) => self.set_fence_text_size(fence, size),
+             FenceProp::TitleOnHover(row) => self.set_fence_title_on_hover(fence, row),
+             FenceProp::TransparentOnHover(on) => self.set_fence_transparent_on_hover(fence, on),
+diff --git a/crates/app/src/app/fences.rs b/crates/app/src/app/fences.rs
+index 4072bbf..b858169 100644
+--- a/crates/app/src/app/fences.rs
++++ b/crates/app/src/app/fences.rs
+@@ -1,3 +1,4 @@
++// Modified for the unofficial PecoFence-WinRust compatibility edition (2026-12-30).
+ //! Fence windows and geometry: create / sync / resync windows, bounds, cell snap, auto height,
+ //! display changes, monitors, new-fence placement, roll, title rename, hwnd lookup.
+ 
+@@ -1920,6 +1921,46 @@ impl App {
+     /// Fences "dock to the top of the screen": the fence moves flush against the top of its
+     /// work area, rolls up and expands on hover — a pull-down shelf. Its title row is the top
+     /// of it from now on (with 向上展开 there is no room above it either, so it opens downward).
++    pub(super) fn is_top_docked(&self, fence: FenceId) -> bool {
++        let host = self.state.host_of(fence);
++        let Some(f) = self.state.fence(host) else { return false; };
++        if !f.rolled_up || f.dock.is_some() || f.desktop_layout {
++            return false;
++        }
++        let r = self.state.fence_px_rect(f);
++        self.work_area_at((r.left + r.right) / 2, r.top)
++            .is_some_and(|wa| (r.top - wa.top).abs() <= 1)
++    }
++
++    /// Switch a top shelf on or off rather than having an action with no visible state.
++    /// A manually moved or expanded shelf is detected from its actual saved geometry.
++    pub(super) fn set_top_docked(&mut self, fence: FenceId, on: bool) {
++        let fence = self.state.host_of(fence);
++        if on {
++            if !self.is_top_docked(fence) {
++                self.dock_to_top(fence);
++            }
++            return;
++        }
++        if !self.is_top_docked(fence) {
++            return;
++        }
++        let Some(w) = self.fences.get(&fence) else { return; };
++        let r = w.rect();
++        let Some(wa) = self.work_area_at((r.left + r.right) / 2, r.top) else { return; };
++        // Move a short distance off the edge, then expand in place. There is no historical
++        // pre-dock position in existing configurations, so never guess a far-away position.
++        let expanded = w.expanded_height_px().max(r.bottom - r.top);
++        let margin = (32 * monitors::dpi_for_window(w.hwnd()).max(96) as i32 / 96).max(8);
++        let y = (wa.top + margin).min((wa.bottom - (r.bottom - r.top)).max(wa.top + 1));
++        let target = RECT { left: r.left, top: y, right: r.right, bottom: y + r.bottom - r.top };
++        w.set_row_at_bottom(false);
++        w.set_bounds(target);
++        self.record_bounds(fence, target, true, expanded, "undock from top");
++        self.set_roll(fence, false);
++        self.schedule_save();
++    }
++
+     pub(super) fn dock_to_top(&mut self, fence: FenceId) {
+         self.leave_side_dock(fence);
+         let Some(w) = self.fences.get(&fence) else {
+@@ -2247,6 +2288,7 @@ impl App {
+     /// undo each other while the 167 ms roll animation is still running.
+     pub(super) fn set_roll(&mut self, fence: FenceId, rolled: bool) {
+         let fence = self.state.host_of(fence);
++        let was_top_docked = self.is_top_docked(fence);
+         self.end_docking(fence);
+         // 像桌面一样排列 has no title row to roll up to.
+         if self
+@@ -2275,6 +2317,9 @@ impl App {
+             self.state.mark_dirty();
+             self.schedule_save();
+         }
++        if was_top_docked != self.is_top_docked(fence) && self.settings.is_some() {
++            self.push_settings_state();
++        }
+     }
+ }
+ 
+diff --git a/crates/app/src/app/ipc.rs b/crates/app/src/app/ipc.rs
+index ef11db4..9dc460b 100644
+--- a/crates/app/src/app/ipc.rs
++++ b/crates/app/src/app/ipc.rs
+@@ -1,3 +1,4 @@
++// Modified for the unofficial PecoFence-WinRust compatibility edition (2026-12-30).
+ //! UI-thread half of the CLI IPC (`pecofence-cli`): drains the requests the pipe threads queued
+ //! (`ipc_server.rs`), runs each `Method` against the `App` exactly like a queued `Command`,
+ //! saves the configuration, and hands the reply back to the waiting connection thread.
+@@ -1930,6 +1931,7 @@ impl App {
+             expand_upward: host.expand_upward,
+             raise_on_hover: host.raise_on_hover,
+             dock: host.dock,
++            dock_top: self.is_top_docked(host.id),
+             bottom_anchored: host.bottom_anchored,
+             item_count: self.state.unsorted_held_items_of(f).count(),
+             tab_host: f.tab_host,
+@@ -1964,6 +1966,10 @@ impl App {
+                 .map(|t| with_hash(t.to_string())),
+             title_color: with_hash(text("titleColor")),
+             title_size: text("titleSize"),
++            title_family: text("titleFamily"),
++            title_bar_color: opts.get("titleBarColor").and_then(Value::as_str).map(|t| with_hash(t.to_string())),
++            darken_rolled_title: opts.get("darkenRolledTitle").and_then(Value::as_bool).unwrap_or(true),
++            rolled_title_darkness: opts.get("rolledTitleDarkness").and_then(Value::as_u64).unwrap_or(30).min(100) as u8,
+             text_size: text("textSize"),
+             title_on_hover: text("titleOnHover"),
+             transparent_on_hover: flag("transparentOnHover"),
+diff --git a/crates/app/src/app/live_wallpaper.rs b/crates/app/src/app/live_wallpaper.rs
+index 7a50fa1..77d220d 100644
+--- a/crates/app/src/app/live_wallpaper.rs
++++ b/crates/app/src/app/live_wallpaper.rs
+@@ -1,3 +1,4 @@
++// Modified for the unofficial PecoFence-WinRust compatibility edition (2026-12-30).
+ //! Live wallpapers (Wallpaper Engine, Lively, ...) hide the Windows wallpaper behind their
+ //! player window, so the backdrops show captures of that window instead (feedback #24). A
+ //! capture is a still picture: Liquid Glass frosts it (see `MonitorRecipe::show_live`), and it
+@@ -441,7 +442,8 @@ fn foreground_rect() -> Option<RECT> {
+     let pid = desktop::window_pid(root);
+     let other = !root.0.is_null()
+         && pid != std::process::id()
+-        && pid != desktop::window_pid(desktop::shell_window());
++        && pid != desktop::window_pid(desktop::shell_window())
++        && !desktop::winrust_desktop_window().is_some_and(|shell| root == shell);
+     other.then(|| window::window_rect(root))
+ }
+ 
+diff --git a/crates/app/src/app/mod.rs b/crates/app/src/app/mod.rs
+index 836ecf2..56a5328 100644
+--- a/crates/app/src/app/mod.rs
++++ b/crates/app/src/app/mod.rs
+@@ -1,3 +1,4 @@
++// Modified for the unofficial PecoFence-WinRust compatibility edition (2026-12-30).
+ //! The application: owns state, fence windows, tray, watchers; drains the command queue.
+ 
+ use crate::anchor::{self, AnchorCell, DesktopAnchor, ShowDesktopBehavior, ZMode};
+@@ -2956,6 +2957,7 @@ impl App {
+                 hide_count_and_chevron: std::cell::Cell::new(
+                     state.config.settings.roll_up.hide_count_and_chevron,
+                 ),
++                hide_rolled_count: std::cell::Cell::new(state.config.settings.roll_up.hide_rolled_count),
+                 compact_rolled: std::cell::Cell::new(state.config.settings.roll_up.compact_rolled),
+                 wheel_lines: std::cell::Cell::new(sysparams::wheel_scroll_lines()),
+                 drag_beside: std::cell::RefCell::new(None),
+@@ -4468,6 +4470,7 @@ impl App {
+                     })
+                 };
+                 let before = saved(&self.state);
++                let was_top_docked = self.is_top_docked(fence);
+                 let rect = self.dock_follows_drop(fence, rect);
+                 let (rolled, expanded) = self
+                     .fences
+@@ -4492,6 +4495,9 @@ impl App {
+                 if self.docked_at(fence).is_some() || self.dock_edges.contains_key(&fence) {
+                     self.arrange_strips();
+                 }
++                if was_top_docked != self.is_top_docked(fence) && self.settings.is_some() {
++                    self.push_settings_state();
++                }
+             }
+             Command::ToolShownChanged => {
+                 self.sync_light();
+diff --git a/crates/app/src/app/settings.rs b/crates/app/src/app/settings.rs
+index 2bbb6ba..9af77e7 100644
+--- a/crates/app/src/app/settings.rs
++++ b/crates/app/src/app/settings.rs
+@@ -1,3 +1,4 @@
++// Modified for the unofficial PecoFence-WinRust compatibility edition (2026-12-30).
+ //! Settings host window + page protocol: state JSON, toasts, message handling, config adoption,
+ //! import / export / restore, settings diff application.
+ 
+@@ -1739,6 +1740,10 @@ impl App {
+     }
+ 
+     fn apply_desktop_icons_hidden(&self, hidden: bool) -> bool {
++        if desktop::winrust_compat_requested() {
++            // Use WinRust's own desktop context menu for icon visibility in this mode.
++            return false;
++        }
+         let mut guard = self.anchor.borrow_mut();
+         let Some(a) = guard.as_mut() else {
+             return false;
+@@ -1897,6 +1902,7 @@ impl App {
+             .behavior
+             .hide_count_and_chevron
+             .set(new.roll_up.hide_count_and_chevron);
++        self.ctx.behavior.hide_rolled_count.set(new.roll_up.hide_rolled_count);
+         // 闲置时的不透明度: every fence goes to the new strength at once (no redraw needed).
+         self.ctx.behavior.idle_opacity.set(new.idle_opacity);
+         if new.idle_opacity != old.idle_opacity {
+@@ -1910,6 +1916,7 @@ impl App {
+             || new.label_color != old.label_color
+             || new.roll_up.hide_inactive_scrollbar != old.roll_up.hide_inactive_scrollbar
+             || new.roll_up.hide_count_and_chevron != old.roll_up.hide_count_and_chevron
++            || new.roll_up.hide_rolled_count != old.roll_up.hide_rolled_count
+             || new.snapping.size_to_cells != old.snapping.size_to_cells;
+         if chrome_changed {
+             for w in self.fences.values() {
+@@ -1924,7 +1931,8 @@ impl App {
+             .set(new.roll_up.compact_rolled);
+         if new.roll_up.compact_rolled != old.roll_up.compact_rolled
+             || (new.roll_up.compact_rolled
+-                && new.roll_up.hide_count_and_chevron != old.roll_up.hide_count_and_chevron)
++                && (new.roll_up.hide_count_and_chevron != old.roll_up.hide_count_and_chevron
++                    || new.roll_up.hide_rolled_count != old.roll_up.hide_rolled_count))
+         {
+             tracing::info!(
+                 compact = new.roll_up.compact_rolled,
+diff --git a/crates/app/src/app/tabs.rs b/crates/app/src/app/tabs.rs
+index 4aef88e..fc7d225 100644
+--- a/crates/app/src/app/tabs.rs
++++ b/crates/app/src/app/tabs.rs
+@@ -1,6 +1,8 @@
++// Modified for the unofficial PecoFence-WinRust compatibility edition (2026-12-30).
+ //! Tab strip model on the app side: tab view list, reorder, detach (tear-off), switch.
+ 
+ use super::*;
++use super::visuals::resolved_fence_tint;
+ 
+ impl App {
+     /// Tab strip of a host window: the host first, then its hosted fences.
+@@ -10,9 +12,7 @@ impl App {
+         let bound = window.is_some_and(|h| !h.virtual_desktops.is_empty());
+         // 标签页颜色 on 「跟随色调」 is the tint the settings show for the tab: its window's
+         // (feedback #385). A tab that was a tinted fence brings that colour with it.
+-        let window_tint = window
+-            .and_then(|h| h.appearance.as_ref())
+-            .and_then(|a| a.tint_rgb);
++        let window_tint = window.and_then(resolved_fence_tint);
+         self.state
+             .tabs_of(host)
+             .into_iter()
+@@ -23,7 +23,8 @@ impl App {
+                 // A navigated portal's tab names the subfolder actually shown / dropped into.
+                 title: self.filter_title(f.id, self.state.display_title(f)),
+                 color: (f.appearance.as_ref())
+-                    .and_then(|a| a.tab_rgb.or(a.tint_rgb))
++                    .and_then(|a| a.tab_rgb)
++                    .or_else(|| resolved_fence_tint(f))
+                     .or(window_tint),
+                 title_size: fence_style_for(f).title_size,
+                 title_color: fence_style_for(f).title_color,
+diff --git a/crates/app/src/app/tests.rs b/crates/app/src/app/tests.rs
+index 981bcce..23198a8 100644
+--- a/crates/app/src/app/tests.rs
++++ b/crates/app/src/app/tests.rs
+@@ -1,3 +1,4 @@
++// Modified for the unofficial PecoFence-WinRust compatibility edition (2026-12-30).
+ use super::dnd::url_shortcut_base_name;
+ use super::items::{pasted_duplicates, pasted_to_select};
+ use pecofence_platform::progress_front::{first_coming, foreground_after_progress};
+@@ -792,6 +793,19 @@ mod ipc {
+             parse_fence_prop("tint", &serde_json::Value::Null).unwrap(),
+             FenceProp::Tint(None)
+         );
++        for (n, expected) in [(0, 0.0), (25, 0.4), (50, 0.8), (100, 1.6)] {
++            match parse_fence_prop("opacityPercent", &json!(n)).unwrap() {
++                FenceProp::Opacity(Some(value)) => assert!((value - expected).abs() < 0.0001),
++                other => panic!("unexpected opacity: {other:?}"),
++            }
++        }
++        for invalid in [json!(-1), json!(101), json!(50.5), json!("50")] {
++            assert!(parse_fence_prop("opacityPercent", &invalid).is_err());
++        }
++        assert_eq!(
++            parse_fence_prop("tintSystemAccent", &json!(true)).unwrap(),
++            FenceProp::TintSystemAccent(true)
++        );
+         let err = parse_fence_prop("tint", &json!("red")).unwrap_err();
+         assert_eq!(err.code, ErrorCode::InvalidValue);
+         // Issue #40: a tab's own bar colour, a title-row-only tint, an 18 DIP title.
+@@ -820,6 +834,33 @@ mod ipc {
+             parse_fence_prop("titleSize", &json!("extraLarge")).unwrap(),
+             FenceProp::TitleSize(Some(pecofence_core::TitleSize::ExtraLarge))
+         );
++        assert_eq!(
++            parse_fence_prop("titleFamily", &json!("microsoftYahei")).unwrap(),
++            FenceProp::TitleFamily(pecofence_core::TitleFamily::MicrosoftYahei)
++        );
++        assert!(parse_fence_prop("titleFamily", &json!("not-a-font")).is_err());
++        let custom = pecofence_core::TitleFamily::parse("font:Malgun Gothic").unwrap();
++        assert_eq!(
++            parse_fence_prop("titleFamily", &json!("font:Malgun Gothic")).unwrap(),
++            FenceProp::TitleFamily(custom)
++        );
++        assert!(parse_fence_prop("titleFamily", &json!("font:")).is_err());
++        assert_eq!(
++            parse_fence_prop("titleBarColor", &json!("#123456")).unwrap(),
++            FenceProp::TitleBarColor(Some([0x12, 0x34, 0x56]))
++        );
++        assert_eq!(
++            parse_fence_prop("titleBarColor", &serde_json::Value::Null).unwrap(),
++            FenceProp::TitleBarColor(None)
++        );
++        assert_eq!(parse_fence_prop("darkenRolledTitle", &json!(false)).unwrap(), FenceProp::DarkenRolledTitle(false));
++        assert!(parse_fence_prop("darkenRolledTitle", &json!("off")).is_err());
++        for n in [0, 30, 100] {
++            assert_eq!(parse_fence_prop("rolledTitleDarkness", &json!(n)).unwrap(), FenceProp::RolledTitleDarkness(n as u8));
++        }
++        for bad in [json!(-1), json!(101), json!(25.5), json!("30")] {
++            assert!(parse_fence_prop("rolledTitleDarkness", &bad).is_err());
++        }
+         // linux.do: the text of notes and script fences in four sizes.
+         assert_eq!(
+             parse_fence_prop("textSize", &json!("extraLarge")).unwrap(),
+diff --git a/crates/app/src/app/visuals.rs b/crates/app/src/app/visuals.rs
+index 9176123..b12b51e 100644
+--- a/crates/app/src/app/visuals.rs
++++ b/crates/app/src/app/visuals.rs
+@@ -1,3 +1,4 @@
++// Modified for the unofficial PecoFence-WinRust compatibility edition (2026-12-30).
+ //! Theme / accent / backdrop / icon-variant / shadow / tray-glyph helpers and visual refresh.
+ 
+ use super::live_wallpaper::{LIVE_REFRESH, LiveWallpaper};
+@@ -1009,13 +1010,25 @@ pub(super) fn icon_variant_for(s: &pecofence_core::IconSettings) -> IconVariant
+     }
+ }
+ 
++pub(super) fn resolved_fence_tint(f: &pecofence_core::Fence) -> Option<[u8; 3]> {
++    let a = f.appearance.as_ref()?;
++    if a.tint_system_accent {
++        systheme::accent_palette().map(|p| p.accent).or(a.tint_rgb)
++    } else {
++        a.tint_rgb
++    }
++}
++
+ pub(super) fn fence_style_for(f: &pecofence_core::Fence) -> FenceStyle {
+     let a = f.appearance.as_ref();
+     let rgb = |c: [u8; 3]| pecofence_render::ColorF::from_rgba8(c[0], c[1], c[2], 0xFF);
+     FenceStyle {
+-        tint: a.and_then(|a| a.tint_rgb).map(rgb),
++        tint: resolved_fence_tint(f).map(rgb),
+         tint_title_only: a.is_some_and(|a| a.tint_title_only),
+         title_color: a.and_then(|a| a.title_rgb).map(rgb),
++        title_family: a.map(|a| a.title_family).unwrap_or_default(),
++        title_bar: a.and_then(|a| a.title_bar_rgb).map(rgb),
++        rolled_title_darkness: a.map(|a| if a.disable_rolled_title_darken { 0 } else { a.rolled_title_darkness_percent() }),
+         title_size: match a.and_then(|a| a.title_size).unwrap_or_default() {
+             TitleSize::Small => 0,
+             TitleSize::Normal => 1,
+@@ -1896,15 +1909,15 @@ impl App {
+             .as_ref()
+             .map(|c| c.fonts.clone())
+             .unwrap_or_default();
+-        let chosen = self.state.config.settings.font.clone();
+-        let chosen = chosen.filter(|face| !face.trim().is_empty()).filter(|face| {
++        let installed_choice = |chosen: Option<String>| chosen.filter(|face| !face.trim().is_empty()).filter(|face| {
+             let installed = pecofence_platform::fonts::font_family_exists(face);
+             if !installed && say {
+                 tracing::warn!(font = %face, "the chosen font is not installed; the built-in fonts stay");
+             }
+             installed
+         });
+-        let title_family = chosen.clone().or(fonts.title_family);
++        let title_family = fonts.title_family;
++        let chosen = installed_choice(self.state.config.settings.font.clone());
+         let system = sysparams::icon_title_font();
+         let text_scale = sysparams::text_scale_percent() as f32 / 100.0;
+         // 图标名称字号, a step from the size the names have by themselves.
+@@ -2147,6 +2160,13 @@ impl App {
+         for w in self.fences.values() {
+             w.set_theme(theme, backdrops.clone(), shadow);
+         }
++        if accent_changed {
++            let affected: Vec<_> = self.state.fences().iter().filter(|f| f.appearance.as_ref().is_some_and(|a| a.tint_system_accent)).map(|f| self.state.host_of(f.id)).collect();
++            for id in affected {
++                self.apply_fence_appearance(id);
++                self.refresh_fence(id);
++            }
++        }
+         // Leaving Liquid Glass stops the draws that would otherwise release old textures.
+         self.ctx.bitmaps.borrow_mut().prune_wallpapers();
+         if style_changed {
+diff --git a/crates/app/src/fence_window/api.rs b/crates/app/src/fence_window/api.rs
+index 020c0c4..30623bd 100644
+--- a/crates/app/src/fence_window/api.rs
++++ b/crates/app/src/fence_window/api.rs
+@@ -1,3 +1,4 @@
++// Modified for the unofficial PecoFence-WinRust compatibility edition (2026-12-30).
+ //! `FenceWindow`: the HWND-owning handle and its public API (create, set_items, set_tabs, show / hide, …).
+ 
+ use super::*;
+@@ -3545,8 +3546,11 @@ impl FenceWindow {
+                 if v.style.tint != style.tint || v.style.tint_title_only != style.tint_title_only {
+                     v.forget_text_choice("tint");
+                 }
++                let family_changed = v.style.title_family != style.title_family;
+                 v.style = style;
+-                if previous_ink != v.material_foreground().label_look() {
++                if family_changed { v.tab_natural_w.borrow_mut().clear(); }
++                let rail_changed = family_changed && v.sync_rail();
++                if rail_changed || previous_ink != v.material_foreground().label_look() {
+                     let _ = v.redraw();
+                 } else {
+                     let _ = v.redraw_chrome_only();
+@@ -3974,6 +3978,7 @@ impl FenceWindow {
+         if v.bare() {
+             return None;
+         }
++        let _font_scope = v.chrome.select_title_family(v.style.title_family);
+         let (face, weight) = v.chrome.title_font();
+         let px = |dip: f32| (dip * v.scale()).round() as i32;
+         if v.tabs_on_rail() {
+diff --git a/crates/app/src/fence_window/consts.rs b/crates/app/src/fence_window/consts.rs
+index f1866c8..1ed83a0 100644
+--- a/crates/app/src/fence_window/consts.rs
++++ b/crates/app/src/fence_window/consts.rs
+@@ -1,3 +1,4 @@
++// Modified for the unofficial PecoFence-WinRust compatibility edition (2026-12-30).
+ //! Timer ids, delays, geometry and motion constants shared by the fence window modules.
+ 
+ use super::*;
+@@ -161,6 +162,31 @@ pub(super) const SHADOW_MIN_INTERVAL_MS: u128 = 40;
+ pub(super) const SHADOW_FRAME_MS: u128 = 15;
+ /// Hover-peek closes this long after the pointer left (no Fluent reference value).
+ pub(super) const PEEK_CLOSE_MS: u32 = 400;
++/// A pull-down shelf or side strip answers a pointer leave in roughly two frames, rather
++/// than waiting the ordinary peek's 400 ms. A short grace still bridges edge/strip gaps.
++pub(super) const EDGE_PEEK_CLOSE_MS: u32 = 32;
++pub(super) const EDGE_PEEK_OPEN_MS: u32 = 45;
++
++pub(super) const fn peek_close_delay_ms(edge: bool, pointer_peek: bool) -> u32 {
++    if edge && pointer_peek {
++        EDGE_PEEK_CLOSE_MS
++    } else {
++        PEEK_CLOSE_MS
++    }
++}
++
++#[cfg(test)]
++mod edge_peek_tests {
++    use super::*;
++
++    #[test]
++    fn edge_hover_closes_promptly_without_changing_drag_or_ordinary_peeks() {
++        assert_eq!(peek_close_delay_ms(true, true), EDGE_PEEK_CLOSE_MS);
++        assert_eq!(peek_close_delay_ms(true, false), PEEK_CLOSE_MS);
++        assert_eq!(peek_close_delay_ms(false, true), PEEK_CLOSE_MS);
++        assert_eq!(peek_close_delay_ms(false, false), PEEK_CLOSE_MS);
++    }
++}
+ pub(super) const SNAP_DIST_DIP: i32 = 10;
+ /// Tab header geometry (DIPs).
+ pub(super) const TAB_MIN_W: f32 = 48.0;
+diff --git a/crates/app/src/fence_window/dock.rs b/crates/app/src/fence_window/dock.rs
+index e2bfc33..6894bf7 100644
+--- a/crates/app/src/fence_window/dock.rs
++++ b/crates/app/src/fence_window/dock.rs
+@@ -1,3 +1,4 @@
++// Modified for the unofficial PecoFence-WinRust compatibility edition (2026-12-30).
+ //! A fence docked at the left or right edge of the screen (停靠到屏幕两侧). Rolled up, its window
+ //! is a strip with the fence's name at that edge. Open, it stands beside the strips, and a small
+ //! window of its own (`StandIn`) keeps its strip among them. Everything else of a rolled fence
+@@ -145,6 +146,7 @@ impl FenceViewState {
+ 
+     /// Width and height of the strip (px): as high as the name needs.
+     pub(super) fn strip_px(&self) -> (i32, i32) {
++        let _font_scope = self.chrome.select_title_family(self.style.title_family);
+         let h = self.chrome.strip_height(self.strip_name());
+         (self.px(DOCK_STRIP_W), self.px(h))
+     }
+@@ -246,7 +248,7 @@ impl FenceViewState {
+         };
+         let (at, style) = (self.strip_rect(), self.strip_style());
+         let theme = self.strip_theme.unwrap_or_else(|| {
+-            (self.material_foreground()).with_label_color(self.behavior.label_color.get())
++            self.material_foreground()
+         });
+         let look = (
+             self.strip_name().to_string(),
+@@ -385,7 +387,7 @@ impl FenceViewState {
+             false if hands_over => (HAND_OVER, Curve::Linear),
+             true => ((slide / 2).max(motion::FASTER), Curve::Smooth),
+             false if self.theme.liquid_glass => (slide, Curve::Smooth),
+-            false => (slide, Curve::Decelerate),
++            false => (slide, Curve::PointToPoint),
+         };
+         tracing::debug!(
+             fence = %self.fence_id,
+@@ -587,7 +589,7 @@ impl FrameHandle {
+             let at_once = v.dock_takes.is_some();
+             v.slide(false, if at_once { Duration::ZERO } else { dur }, curve);
+             if v.peeking {
+-                window::set_timer(self.hwnd, TIMER_PEEK_CLOSE, PEEK_CLOSE_MS);
++                window::set_timer(self.hwnd, TIMER_PEEK_CLOSE, v.peek_close_wait_ms());
+                 // (Above a window all strips of the edge come with it, not before.)
+                 if !at_once {
+                     v.hover_opens();
+diff --git a/crates/app/src/fence_window/handler/mod.rs b/crates/app/src/fence_window/handler/mod.rs
+index 20053f4..216de99 100644
+--- a/crates/app/src/fence_window/handler/mod.rs
++++ b/crates/app/src/fence_window/handler/mod.rs
+@@ -1,3 +1,4 @@
++// Modified for the unofficial PecoFence-WinRust compatibility edition (2026-12-30).
+ //! Window procedure: `HandlerCtx` (the closure state) and the message dispatch; the per-message bodies live in the child modules.
+ 
+ use super::*;
+@@ -263,10 +264,18 @@ pub(super) fn put_back(view: &ViewCell, hwnd: HWND, rect: RECT) {
+ /// the place it began at. Counted from the pointer's arrival, a pointer on its way to another
+ /// fence opened every rolled fence it crossed: it is 60 to 90 ms on a 36 px title row at 400
+ /// to 600 px a second, and the short wait is 50 ms (GitHub #307).
+-pub(super) fn arm_peek_open(h: &HandlerCtx, hwnd: HWND, docked: bool) {
++pub(super) fn arm_peek_open(h: &HandlerCtx, hwnd: HWND, docked: bool, top_edge: bool) {
+     let pt = window::cursor_pos();
+     if !h.peek_armed.replace(true) {
+         let (ms, quick) = h.behavior.peek_open_wait(hwnd, docked);
++        // Side-dock dwell stays configurable. Top shelves respond after a ~45 ms arrival
++        // instead of waiting the system hover time, while the short next-strip rest still
++        // prevents a pass across several titles from opening all of them.
++        let ms = if top_edge && !docked {
++            ms.min(EDGE_PEEK_OPEN_MS)
++        } else {
++            ms
++        };
+         h.peek_rest.set(quick.then(|| (pt, ms, 0, Instant::now())));
+         window::set_timer(hwnd, TIMER_PEEK_OPEN, ms);
+     } else if let Some((at, ms, again, _)) = h.peek_rest.get() {
+diff --git a/crates/app/src/fence_window/handler/mouse.rs b/crates/app/src/fence_window/handler/mouse.rs
+index 0baac1b..95a4fbe 100644
+--- a/crates/app/src/fence_window/handler/mouse.rs
++++ b/crates/app/src/fence_window/handler/mouse.rs
+@@ -1,3 +1,4 @@
++// Modified for the unofficial PecoFence-WinRust compatibility edition (2026-12-30).
+ //! Client-area mouse buttons, wheel, cursor and leave messages.
+ 
+ use super::*;
+@@ -200,7 +201,7 @@ pub(super) fn on_mouseleave(
+             let _ = v.redraw_content();
+         }
+         if v.peeking {
+-            window::set_timer(hwnd, TIMER_PEEK_CLOSE, PEEK_CLOSE_MS);
++            window::set_timer(hwnd, TIMER_PEEK_CLOSE, v.peek_close_wait_ms());
+         }
+     }
+     Some(0)
+diff --git a/crates/app/src/fence_window/handler/mouse_move.rs b/crates/app/src/fence_window/handler/mouse_move.rs
+index 2f6c951..dea6005 100644
+--- a/crates/app/src/fence_window/handler/mouse_move.rs
++++ b/crates/app/src/fence_window/handler/mouse_move.rs
+@@ -1,3 +1,4 @@
++// Modified for the unofficial PecoFence-WinRust compatibility edition (2026-12-30).
+ //! WM_MOUSEMOVE: marquee, scrollbar drag, remote and tab drags, item drag → OLE, column drag, pressed-button tracking, hover / tip / peek.
+ 
+ use super::*;
+@@ -908,16 +909,13 @@ pub(super) fn on_mousemove(
+     // pointer is on the caption (WM_NCMOUSEMOVE) or on one of the row's
+     // client-area controls (chevron box, tabs) handled here.
+     if in_title
+-        && v.rolled_up
+-        && !v.peeking
+-        && !v.peek_blocked
+-        && v.roll_anim.is_none()
++        && v.can_pointer_hover_open()
+         && behavior.hover_peek.get()
+         && !behavior.click_to_expand.get()
+         && !in_size_move.get()
+         && !menu_open.get()
+     {
+-        arm_peek_open(h, hwnd, v.dock.is_some());
++        arm_peek_open(h, hwnd, v.dock.is_some(), v.edge_top);
+     }
+     behavior.note_rolled_title_pointer(in_title && (v.rolled_up || v.peeking));
+     if v.peeking {
+diff --git a/crates/app/src/fence_window/handler/nc.rs b/crates/app/src/fence_window/handler/nc.rs
+index 6cad082..79e1f70 100644
+--- a/crates/app/src/fence_window/handler/nc.rs
++++ b/crates/app/src/fence_window/handler/nc.rs
+@@ -1,3 +1,4 @@
++// Modified for the unofficial PecoFence-WinRust compatibility edition (2026-12-30).
+ //! Non-client / title-row / sizing / moving / geometry messages.
+ 
+ use super::*;
+@@ -334,16 +335,13 @@ pub(super) fn on_ncmousemove(
+             drag_click_pending(h, hwnd, (msg::lo_i16(lparam), msg::hi_i16(lparam)));
+             return Some(0);
+         }
+-        if v.rolled_up
+-            && !v.peeking
+-            && !v.peek_blocked
+-            && v.roll_anim.is_none()
++        if v.can_pointer_hover_open()
+             && behavior.hover_peek.get()
+             && !behavior.click_to_expand.get()
+             && !in_size_move.get()
+             && !menu_open.get()
+         {
+-            arm_peek_open(h, hwnd, v.dock.is_some());
++            arm_peek_open(h, hwnd, v.dock.is_some(), v.edge_top);
+         }
+         behavior.note_rolled_title_pointer(v.rolled_up || v.peeking);
+         if v.peeking {
+@@ -418,7 +416,7 @@ pub(super) fn on_ncmouseleave(
+             let _ = v.redraw_chrome_only();
+         }
+         if v.peeking {
+-            window::set_timer(hwnd, TIMER_PEEK_CLOSE, PEEK_CLOSE_MS);
++            window::set_timer(hwnd, TIMER_PEEK_CLOSE, v.peek_close_wait_ms());
+         }
+     }
+     None
+@@ -1207,6 +1205,7 @@ pub(super) fn on_sizing(h: &HandlerCtx, hwnd: HWND, wparam: usize, lparam: isize
+     let title_min = if v.title_row_strip() || v.tabs_on_rail() {
+         0
+     } else {
++        let _font_scope = v.chrome.select_title_family(v.style.title_family);
+         (v.chrome.lone_title_min_width(
+             &v.title,
+             v.title_count.as_deref(),
+diff --git a/crates/app/src/fence_window/handler/timers.rs b/crates/app/src/fence_window/handler/timers.rs
+index dee02ab..cfac06c 100644
+--- a/crates/app/src/fence_window/handler/timers.rs
++++ b/crates/app/src/fence_window/handler/timers.rs
+@@ -1,3 +1,4 @@
++// Modified for the unofficial PecoFence-WinRust compatibility edition (2026-12-30).
+ //! WM_TIMER arms (one per TIMER_* id) and the menu-loop bracket that gates the peek timers.
+ 
+ use super::*;
+@@ -341,11 +342,11 @@ pub(super) fn on_timer_peek_open(
+     {
+         let mut guard = view.borrow_mut();
+         if let Some(v) = guard.as_mut()
+-            && !v.retired
+-            && v.rolled_up
+-            && !v.peeking
+-            && v.roll_anim.is_none()
++            && v.can_pointer_hover_open()
+             && v.title_hover
++            && h.behavior.hover_peek.get()
++            && !h.behavior.click_to_expand.get()
++            && !h.menu_open.get()
+         {
+             // Under a fence opened on top of it: that one's peek ends first, then this opens.
+             if v.covered_faded {
+@@ -661,7 +662,7 @@ fn set_idle_menu(view: &ViewCell, open: bool) {
+ 
+ pub(super) fn on_exitmenuloop(
+     h: &HandlerCtx,
+-    hwnd: HWND,
++    _hwnd: HWND,
+     _wparam: usize,
+     _lparam: isize,
+ ) -> Option<isize> {
+@@ -672,13 +673,10 @@ pub(super) fn on_exitmenuloop(
+     set_idle_menu(view, false);
+     // The popup was part of the peeked fence: its close countdown starts
+     // now, not while the menu was up (WM_MOUSEMOVE inside still cancels).
+-    let peeking = view
+-        .try_borrow()
+-        .ok()
+-        .is_some_and(|g| g.as_ref().is_some_and(|v| v.peeking));
+-    if peeking {
+-        window::kill_timer(hwnd, TIMER_PEEK_CLOSE);
+-        window::set_timer(hwnd, TIMER_PEEK_CLOSE, PEEK_CLOSE_MS);
++    if let Ok(guard) = view.try_borrow()
++        && let Some(v) = guard.as_ref()
++    {
++        v.resume_peek_close();
+     }
+     None
+ }
+@@ -696,8 +694,15 @@ pub(super) fn on_timer_peek_close(
+         ..
+     } = h;
+     window::kill_timer(hwnd, TIMER_PEEK_CLOSE);
+-    if in_size_move.get() || window::key_down(msg::VK_LBUTTON) {
+-        // Never roll up under the user's hands (resize/drag in progress).
++    // On an edge hover this is also the short polling interval for a pointer on the side
++    // stand-in, which receives no mouse-leave messages on behalf of the fence.
++    let wait = view
++        .try_borrow()
++        .ok()
++        .and_then(|g| g.as_ref().map(|v| v.peek_close_wait_ms()))
++        .unwrap_or(PEEK_CLOSE_MS);
++    if in_size_move.get() || window::key_down(msg::VK_LBUTTON) || window::get_capture() == hwnd {
++        // Never roll up under the user's hands (resize/drag/scrollbar manipulation).
+         window::set_timer(hwnd, TIMER_PEEK_CLOSE, PEEK_CLOSE_MS);
+         return Some(0);
+     }
+@@ -725,7 +730,7 @@ pub(super) fn on_timer_peek_close(
+         || h.behavior.holds_open(hwnd, pt)
+         || (view.borrow().as_ref()).is_some_and(|v| v.on_stand_in(pt));
+     if inside || popup {
+-        window::set_timer(hwnd, TIMER_PEEK_CLOSE, PEEK_CLOSE_MS);
++        window::set_timer(hwnd, TIMER_PEEK_CLOSE, if popup { PEEK_CLOSE_MS } else { wait });
+         return Some(0);
+     }
+     {
+@@ -733,7 +738,7 @@ pub(super) fn on_timer_peek_close(
+         if let Some(v) = guard.as_mut()
+             && !v.retired
+             && v.peeking
+-            && v.roll_anim.is_none()
++            && (v.roll_anim.is_none() || v.can_reverse_pointer_open())
+             && v.drag.is_none()
+             && !v.ole_drag
+             && v.marquee.is_none()
+@@ -742,11 +747,11 @@ pub(super) fn on_timer_peek_close(
+             v.start_roll_anim(true);
+         } else if let Some(v) = guard.as_mut()
+             && v.peeking
+-            && v.roll_anim.is_some()
++            && !v.retired
+         {
+-            // Still opening (a docked fence can take longer than this countdown): asked again.
+-            // It stayed open until the pointer had come and gone once more.
+-            window::set_timer(hwnd, TIMER_PEEK_CLOSE, PEEK_CLOSE_MS);
++            // Side docks still have to finish the strip handover. Dragging and captures
++            // likewise keep the fence open; try again once the interaction settles.
++            window::set_timer(hwnd, TIMER_PEEK_CLOSE, wait);
+         }
+     }
+     Some(0)
+diff --git a/crates/app/src/fence_window/hit.rs b/crates/app/src/fence_window/hit.rs
+index a868401..4575d9b 100644
+--- a/crates/app/src/fence_window/hit.rs
++++ b/crates/app/src/fence_window/hit.rs
+@@ -1,3 +1,4 @@
++// Modified for the unofficial PecoFence-WinRust compatibility edition (2026-12-30).
+ //! Client-pixel hit-testing and item / grid / details-column geometry helpers.
+ 
+ use super::*;
+@@ -274,6 +275,7 @@ impl FenceViewState {
+     /// portal's root the glyph is the same button, opening the folder instead
+     /// ([`Self::glyph_opens_folder`]).
+     pub(super) fn up_button_at(&self, x_px: i32, y_px: i32) -> bool {
++        let _font_scope = self.chrome.select_title_family(self.style.title_family);
+         // No title row in the window (`row_gone`): the icons are where its buttons would be.
+         if self.row_gone() {
+             return false;
+@@ -328,6 +330,7 @@ impl FenceViewState {
+             let width = self.row_w_px() as f32 / scale;
+             let reserve = if self.roll_target()
+                 && !self.behavior.hide_count_and_chevron.get()
++                && !self.behavior.hide_rolled_count.get()
+                 && self.filter_tag.is_none()
+             {
+                 pecofence_render::fence_chrome::header_count_width(
+@@ -359,6 +362,7 @@ impl FenceViewState {
+     /// virtual desktops; its infotip names them)? A tab strip has it on every pill, where the
+     /// tab's own infotip names them.
+     pub(super) fn desktop_glyph_at(&self, x_px: i32, y_px: i32) -> bool {
++        let _font_scope = self.chrome.select_title_family(self.style.title_family);
+         if !self.deco.desktop_icon
+             || self.title_row_strip()
+             || self.tabs_on_rail()
+@@ -376,6 +380,7 @@ impl FenceViewState {
+         // rolled count at the right.
+         let reserve = if self.roll_target()
+             && !self.behavior.hide_count_and_chevron.get()
++            && !self.behavior.hide_rolled_count.get()
+             && self.title_count.is_none()
+             && self.filter_tag.is_none()
+         {
+@@ -432,6 +437,7 @@ impl FenceViewState {
+     /// A centred or right-aligned single title as drawn (DIPs): where its text starts and
+     /// ends, and the room it is aligned in. Its name box takes that room.
+     pub(super) fn lone_title_text_span(&self) -> (f32, f32, (f32, f32)) {
++        let _font_scope = self.chrome.select_title_family(self.style.title_family);
+         let (width, reserve) = self.lone_title_row();
+         let deco = self.laid_deco();
+         let (x, w, room_w) = self.chrome.lone_title_text_span(
+@@ -451,6 +457,7 @@ impl FenceViewState {
+     /// whole title, as a cut tab caption's does. Never for a tab strip, a left tab column (the
+     /// tabs have their own infotips) or the desktop fence without a title row.
+     pub(super) fn lone_title_cut(&self) -> bool {
++        let _font_scope = self.chrome.select_title_family(self.style.title_family);
+         if self.title_row_strip() || self.tabs_on_rail() || self.bare() {
+             return false;
+         }
+@@ -721,6 +728,7 @@ impl FenceViewState {
+     /// (`FenceChrome::lone_deco_in`: a fence one icon wide, or one sized to its narrowest and
+     /// locked afterwards). Drawing, the hit tests and the infotip all go by this.
+     pub(super) fn laid_deco(&self) -> TitleDeco {
++        let _font_scope = self.chrome.select_title_family(self.style.title_family);
+         let deco = self.row_deco();
+         if !(deco.locked || deco.view) || self.title_row_strip() || self.tabs_on_rail() {
+             return deco;
+diff --git a/crates/app/src/fence_window/mod.rs b/crates/app/src/fence_window/mod.rs
+index 62d3bd0..7f58634 100644
+--- a/crates/app/src/fence_window/mod.rs
++++ b/crates/app/src/fence_window/mod.rs
+@@ -1,3 +1,4 @@
++// Modified for the unofficial PecoFence-WinRust compatibility edition (2026-12-30).
+ //! A fence window: composition-backed, never activated, anchored above the desktop.
+ //!
+ //! Visual tree: root → chrome panel (full window: backdrop, title, stroke) + content panel
+@@ -234,6 +235,7 @@ pub struct Behavior {
+     pub switch_tab_on_hover: std::cell::Cell<bool>,
+     /// No rolled item count and no roll chevron (`rollUp.hideCountAndChevron`).
+     pub hide_count_and_chevron: std::cell::Cell<bool>,
++    pub hide_rolled_count: std::cell::Cell<bool>,
+     /// A rolled fence only as wide as its title row needs (`rollUp.compactRolled`).
+     pub compact_rolled: std::cell::Cell<bool>,
+     /// `SPI_GETWHEELSCROLLLINES`: rows per wheel notch; `u32::MAX` (`WHEEL_PAGESCROLL`) = one
+diff --git a/crates/app/src/fence_window/render.rs b/crates/app/src/fence_window/render.rs
+index a84c5dd..73d2f2e 100644
+--- a/crates/app/src/fence_window/render.rs
++++ b/crates/app/src/fence_window/render.rs
+@@ -1,3 +1,4 @@
++// Modified for the unofficial PecoFence-WinRust compatibility edition (2026-12-30).
+ //! Everything that rasterises a surface: chrome panel, content grid, rows, backdrop crop, icon / label fitting and per-item fade sampling.
+ 
+ use super::*;
+@@ -1353,9 +1354,8 @@ impl FenceViewState {
+         let filter_tag = self.filter_tag.clone();
+         let opacity = self.material_opacity();
+         // Titles and tabs without a 「标题颜色」 of their own follow 「文字颜色」 (#141).
+-        let theme = self
+-            .material_foreground()
+-            .with_label_color(self.behavior.label_color.get());
++        // Header typography belongs to the fence, not the global icon label colour.
++        let theme = self.material_foreground();
+         self.backing_drawn.set(theme.backing);
+         let scale = self.scale();
+         let chrome = self.chrome.clone();
+diff --git a/crates/app/src/fence_window/roll.rs b/crates/app/src/fence_window/roll.rs
+index 1c4ab78..ad08836 100644
+--- a/crates/app/src/fence_window/roll.rs
++++ b/crates/app/src/fence_window/roll.rs
+@@ -1,3 +1,4 @@
++// Modified for the unofficial PecoFence-WinRust compatibility edition (2026-12-30).
+ //! Roll-up / expand height tween, auto-height settle, hover-peek close, whole-window show / hide fades and shadow coordination.
+ 
+ use super::*;
+@@ -1351,16 +1352,44 @@ impl FenceViewState {
+             .map(|h| h.round() as i32)
+     }
+ 
+-    /// A popup that kept a hover peek open has closed: the 400 ms close countdown starts
+-    /// now (a WM_MOUSEMOVE inside the fence cancels it as usual). `SetTimer` is safe under
+-    /// the borrow.
++    /// Pointer-opened shelves use the short edge grace; drag, search and typed peeks keep
++    /// their original countdown. The timer rechecks the pointer and all interaction guards.
++    pub(super) fn peek_close_wait_ms(&self) -> u32 {
++        peek_close_delay_ms(self.edge_top || self.dock.is_some(), self.pointer_peek)
++    }
++
++    /// A popup that kept a hover peek open has closed: the close countdown starts now
++    /// (a WM_MOUSEMOVE inside the fence cancels it as usual). `SetTimer` is safe under the borrow.
+     pub(super) fn resume_peek_close(&self) {
+         if self.peeking {
+             window::kill_timer(self.hwnd, TIMER_PEEK_CLOSE);
+-            window::set_timer(self.hwnd, TIMER_PEEK_CLOSE, PEEK_CLOSE_MS);
++            window::set_timer(self.hwnd, TIMER_PEEK_CLOSE, self.peek_close_wait_ms());
+         }
+     }
+ 
++    /// A top shelf can turn around while auto-retracting. Side docks keep their original
++    /// stand-in/window handover sequence; a manually closed title remains blocked as before.
++    pub(super) fn can_pointer_hover_open(&self) -> bool {
++        !self.retired
++            && !self.peeking
++            && !self.peek_blocked
++            && ((self.rolled_up && self.roll_anim.is_none())
++                || (self.edge_top
++                    && self.dock.is_none()
++                    && self.pointer_peek
++                    && self.hover_raised
++                    && self.roll_anim.as_ref().is_some_and(|a| a.rolled_at_end)))
++    }
++
++    /// A top shelf's normal height tween can reverse without landing first. Side docks may
++    /// still be changing the strip/window handover and cannot safely reverse at every stage.
++    pub(super) fn can_reverse_pointer_open(&self) -> bool {
++        self.edge_top
++            && self.dock.is_none()
++            && self.pointer_peek
++            && self.roll_anim.as_ref().is_some_and(|a| !a.rolled_at_end)
++    }
++
+     /// The pointer is inside the window's rectangle as it is now. No hit test, so it is safe
+     /// under the view borrow (WindowFromPoint would send WM_NCHITTEST to this window).
+     pub(super) fn pointer_in_rect(&self) -> bool {
+@@ -1583,6 +1612,11 @@ impl FenceViewState {
+         // (A docked fence: once its wait is over, `dock_step`.)
+         if self.dock.is_none() {
+             self.hover_opens();
++            if self.edge_top {
++                // The changing HWND may swallow a leave notification. Have the timer
++                // look for the pointer too, so a short visit reverses the opening promptly.
++                window::set_timer(self.hwnd, TIMER_PEEK_CLOSE, self.peek_close_wait_ms());
++            }
+         }
+     }
+ 
+@@ -1711,6 +1745,8 @@ impl FenceViewState {
+             h
+         };
+         let mid_roll = self.roll_anim.is_some();
++        let edge_hover = self.edge_top && self.pointer_peek && (self.peeking || self.hover_raised);
++        let fade_dur = speed.time(if edge_hover { motion::FAST } else { motion::FASTER });
+         // Where the roll starts, where it goes and what decided that (#262: a hover peek opened
+         // 94 px too low and nothing in the log said from where or how tall).
+         tracing::debug!(
+@@ -1738,7 +1774,7 @@ impl FenceViewState {
+                 let _ = self.motion.fade_to(
+                     &self.content_panel.visual,
+                     0.0,
+-                    speed.time(motion::FASTER),
++                    fade_dur,
+                     Curve::Linear,
+                 );
+             }
+@@ -1770,19 +1806,32 @@ impl FenceViewState {
+             let _ = self.motion.fade_to(
+                 &self.content_panel.visual,
+                 1.0,
+-                speed.time(motion::FASTER),
++                fade_dur,
+                 Curve::Linear,
+             );
+         }
+         // Open: WinUI Expander's 333 ms decelerate. Close: 167 ms eased in and out, as Liquid
+         // Glass always closed. Expander's collapse curve (1,1,0,1) is almost vertical at
+         // mid-time: a 560 px fence lost up to 288 px in one frame and read as a cut (88 px now).
+-        let (dur, curve) = if rolled {
+-            (motion::FAST, Curve::Smooth)
+-        } else {
+-            (motion::SLOW, Curve::Decelerate)
++        // The edge shelf uses a slightly longer exit than the default fast 83 ms cut, and
++        // an easing curve that starts moving right away without the steep Expander entrance.
++        // The existing normal/fast/instant speed and system animation switch still apply.
++        let (dur, curve) = match (edge_hover, rolled) {
++            (true, true) => (Duration::from_millis(250), Curve::PointToPoint),
++            (true, false) => (Duration::from_millis(300), Curve::PointToPoint),
++            (false, true) => (motion::FAST, Curve::Smooth),
++            (false, false) => (motion::SLOW, Curve::Decelerate),
+         };
+         let dur = speed.time(dur);
++        // A partially open shelf should not take the full animation time to retract a few
++        // pixels. This also keeps reversals proportional to the distance that remains.
++        let dur = if edge_hover && mid_roll {
++            let full = (self.expanded_h_px - self.rolled_h_px()).abs().max(1);
++            let remaining = (to_h - cur_h).abs();
++            dur.mul_f32((remaining as f32 / full as f32).clamp(0.30, 1.0))
++        } else {
++            dur
++        };
+         let curve = if self.theme.liquid_glass {
+             Curve::Smooth
+         } else {
+diff --git a/crates/app/src/fence_window/state.rs b/crates/app/src/fence_window/state.rs
+index 9ff8fa8..c93211b 100644
+--- a/crates/app/src/fence_window/state.rs
++++ b/crates/app/src/fence_window/state.rs
+@@ -1,3 +1,4 @@
++// Modified for the unofficial PecoFence-WinRust compatibility edition (2026-12-30).
+ //! `FenceViewState`: everything one fence window knows about itself, plus its smallest accessors.
+ 
+ use super::*;
+@@ -2042,7 +2043,8 @@ impl FenceViewState {
+     /// fence (its capsule counts) or a filter tag (it carries the count), and beside a tab
+     /// strip only where every tab fits before it (`tabs_leave_count_room`).
+     pub(super) fn shows_rolled_count(&self) -> bool {
+-        !self.shows_tool()
++        !self.behavior.hide_rolled_count.get()
++            && !self.shows_tool()
+             && self.dock.is_none()
+             && self.title_count.is_none()
+             && self.filter_tag.is_none()
+diff --git a/crates/app/src/fence_window/tabs.rs b/crates/app/src/fence_window/tabs.rs
+index 3fc656f..ecf6fc6 100644
+--- a/crates/app/src/fence_window/tabs.rs
++++ b/crates/app/src/fence_window/tabs.rs
+@@ -1,3 +1,4 @@
++// Modified for the unofficial PecoFence-WinRust compatibility edition (2026-12-30).
+ //! Tab strip layout, pill slides / settle, tab drag reorder, merge gap, torn-off (remote) drag cancel and the tab-switch content cross-fade.
+ 
+ use super::*;
+@@ -777,6 +778,7 @@ impl FenceViewState {
+     /// tab draws it) with its row's insets, a colour dot's and a folder glyph's room, 96 to 160
+     /// DIPs and at most 45 % of the expanded fence, so the items keep their room.
+     pub(super) fn measure_rail_w(&self) -> f32 {
++        let _font_scope = self.chrome.select_title_family(self.style.title_family);
+         if !self.tabs_on_rail() {
+             return 0.0;
+         }
+@@ -1045,6 +1047,7 @@ impl FenceViewState {
+     /// (`strip_end_with_handle`), then the item count, the lock glyph and the chevron where they
+     /// show; never wider than the fence opens to.
+     pub(super) fn compact_w_px(&self) -> i32 {
++        let _font_scope = self.chrome.select_title_family(self.style.title_family);
+         let hide = self.behavior.hide_count_and_chevron.get();
+         let count = if hide || !self.shows_rolled_count() {
+             0.0
+@@ -1157,6 +1160,7 @@ impl FenceViewState {
+     /// measured. The cache also tracks title size, folder glyph, the theme's control padding
+     /// and the badge.
+     pub(super) fn tab_natural_widths(&self) -> Vec<f32> {
++        let _font_scope = self.chrome.select_title_family(self.style.title_family);
+         if self.tabs_on_rail() {
+             return vec![RAIL_ROW_H; self.tabs.len()];
+         }
+diff --git a/crates/app/src/fence_window/tooltip.rs b/crates/app/src/fence_window/tooltip.rs
+index fd730ca..3302662 100644
+--- a/crates/app/src/fence_window/tooltip.rs
++++ b/crates/app/src/fence_window/tooltip.rs
+@@ -1,3 +1,4 @@
++// Modified for the unofficial PecoFence-WinRust compatibility edition (2026-12-30).
+ //! Infotip target / arming / show / hide (comctl32 TME_HOVER + TTDT_RESHOW + auto-pop emulation).
+ 
+ use super::*;
+@@ -201,6 +202,7 @@ impl FenceViewState {
+     /// full caption, the portal up button "向上" (at the root, where its glyph opens the folder,
+     /// 在资源管理器中打开文件夹).
+     pub(super) fn tip_text(&self) -> Option<String> {
++        let _font_scope = self.chrome.select_title_family(self.style.title_family);
+         // Both tips of the title's folder glyph end with the path of the folder shown: the
+         // title is one name (the fence's own at the root, a subfolder's below it) and says
+         // neither which folder that is nor how deep the fence has gone.
+diff --git a/crates/app/src/main.rs b/crates/app/src/main.rs
+index b315bd7..507de5d 100644
+--- a/crates/app/src/main.rs
++++ b/crates/app/src/main.rs
+@@ -1,7 +1,9 @@
++// Modified for the unofficial PecoFence-WinRust compatibility edition (2026-12-30).
+ //! PecoFence — open-source Fences-style desktop organizer for Windows 11.
+ // GUI subsystem: no console window when launched from Explorer. Logs go to a file (see
+ // `init_logging`).
+ #![windows_subsystem = "windows"]
++#![recursion_limit = "256"]
+ 
+ mod anchor;
+ mod app;
+@@ -134,7 +136,7 @@ fn parse_args() -> app::Args {
+         dark: has("--dark"),
+         wallpaper_override: value("--wallpaper"),
+         portable: has("--portable") || state::portable_marker().is_some(),
+-        no_hide_icons: has("--no-hide-icons"),
++        no_hide_icons: has("--no-hide-icons") || pecofence_platform::desktop::winrust_compat_requested(),
+         exit_after_ms: value("--exit-after").and_then(|v| v.parse().ok()),
+         dump_stats: has("--dump-stats"),
+         open_settings: has(pecofence_core::second_start::OPEN_SETTINGS_ARG),
+@@ -398,6 +400,21 @@ impl Drop for LogWritten {
+ }
+ 
+ fn main() -> Result<()> {
++    // The installed WinRust edition carries a local marker beside its exe. A double-click,
++    // startup registration, and shell-menu launch must all select the same portable instance.
++    // Explicit test instances remain separate. The stock/other portable copy is unaffected.
++    let winrust_edition = std::env::current_exe().ok()
++        .and_then(|exe| exe.parent().map(|p| p.join(".winrust")))
++        .is_some_and(|p| p.is_file());
++    if winrust_edition {
++        // SAFETY: at the beginning of main, before starting any other application thread.
++        unsafe {
++            std::env::set_var("PECOFENCE_WINRUST_COMPAT", "1");
++            if pecofence_core::brand::var("PECOFENCE_INSTANCE").ok().is_none_or(|n| n.trim().is_empty()) {
++                std::env::set_var("PECOFENCE_INSTANCE", "winrust-enhanced");
++            }
++        }
++    }
+     // Set by the watchdog when it starts PecoFence again after a crash (the exit code). Taken
+     // out of the environment at once, so programs started from here (an update's setup) do not
+     // inherit it.
+diff --git a/crates/app/src/state.rs b/crates/app/src/state.rs
+index 67e3158..9afa86b 100644
+--- a/crates/app/src/state.rs
++++ b/crates/app/src/state.rs
+@@ -1,3 +1,4 @@
++// Modified for the unofficial PecoFence-WinRust compatibility edition (2026-12-30).
+ //! Application state: config + layout selection + desktop item catalog + rule routing.
+ 
+ use pecofence_core::config_store::SaveError;
+@@ -4105,6 +4106,25 @@ impl AppState {
+         });
+     }
+ 
++    pub fn set_title_family(&mut self, id: FenceId, family: pecofence_core::TitleFamily) {
++        self.edit_appearance(id, |a| a.title_family = family);
++    }
++
++    pub fn set_darken_rolled_title(&mut self, id: FenceId, on: bool) {
++        self.edit_appearance(id, |a| a.disable_rolled_title_darken = !on);
++    }
++
++    pub fn set_rolled_title_darkness(&mut self, id: FenceId, percent: u8) {
++        self.edit_appearance(id, |a| {
++            a.rolled_title_darkness = (percent != pecofence_core::DEFAULT_ROLLED_TITLE_DARKNESS)
++                .then_some(percent.min(100));
++        });
++    }
++
++    pub fn set_title_bar_color(&mut self, id: FenceId, color: Option<[u8;3]>) {
++        self.edit_appearance(id, |a| a.title_bar_rgb = color);
++    }
++
+     /// Per-fence colour wash / title colour / title size (None fields = theme defaults).
+     pub fn set_style(
+         &mut self,
+@@ -4140,6 +4160,10 @@ impl AppState {
+     }
+ 
+     /// The tint washes only the title row.
++    pub fn set_tint_system_accent(&mut self, id: FenceId, on: bool) {
++        self.edit_appearance(id, |a| a.tint_system_accent = on);
++    }
++
+     pub fn set_tint_title_only(&mut self, id: FenceId, on: bool) {
+         self.edit_appearance(id, |a| a.tint_title_only = on);
+     }
+diff --git a/crates/core/src/model.rs b/crates/core/src/model.rs
+index 9580322..416cb51 100644
+--- a/crates/core/src/model.rs
++++ b/crates/core/src/model.rs
+@@ -1,3 +1,4 @@
++// Modified for the unofficial PecoFence-WinRust compatibility edition (2026-12-30).
+ //! Persistent data model (plan §7). Pure data + serde; no Windows types.
+ 
+ use crate::geometry::{WorkArea, monitor_model};
+@@ -1058,6 +1059,9 @@ pub struct RollUpSettings {
+     /// Double-clicking the title and the fence menu still roll the fence up and down.
+     #[serde(default)]
+     pub hide_count_and_chevron: bool,
++    /// Hide the item count while retaining the expand/collapse chevron.
++    #[serde(default)]
++    pub hide_rolled_count: bool,
+     /// A rolled fence is only as wide as its title row needs (its name or its tabs, with the
+     /// count and chevron), and opens to its own width again (GitHub #242).
+     #[serde(default)]
+@@ -1082,6 +1086,7 @@ impl Default for RollUpSettings {
+             push_neighbors: true,
+             switch_tab_on_hover: true,
+             hide_count_and_chevron: false,
++            hide_rolled_count: false,
+             compact_rolled: false,
+         }
+     }
+@@ -1480,6 +1485,9 @@ pub enum IconAlign {
+ pub struct AppearanceOverride {
+     /// Colour wash over the glass (Fences per-fence colour).
+     pub tint_rgb: Option<[u8; 3]>,
++    /// Use the current Windows accent, dynamically, instead of the saved colour.
++    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
++    pub tint_system_accent: bool,
+     /// Glass opacity multiplier (None = 1): 0.55 更透明, 1.6 更厚实, 0 全透明 — no plate at all
+     /// until the pointer is over the fence.
+     pub opacity: Option<f32>,
+@@ -1489,6 +1497,19 @@ pub struct AppearanceOverride {
+     pub title_rgb: Option<[u8; 3]>,
+     #[serde(default)]
+     pub title_size: Option<TitleSize>,
++    /// Title face of this window, including its tab captions.
++    #[serde(default, skip_serializing_if = "TitleFamily::is_theme")]
++    #[cfg_attr(feature = "schema", schemars(with = "String"))]
++    pub title_family: TitleFamily,
++    /// Optional independent wash for the title bar; body tint is kept separately.
++    #[serde(default, skip_serializing_if = "Option::is_none")]
++    pub title_bar_rgb: Option<[u8; 3]>,
++    /// The collapsed-header wash is enabled by default (old configs keep the preview look).
++    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
++    pub disable_rolled_title_darken: bool,
++    /// Black wash strength, 0..=100; None is the default 30 percent.
++    #[serde(default, skip_serializing_if = "Option::is_none")]
++    pub rolled_title_darkness: Option<u8>,
+     /// 文字大小 of a note or script fence's text (None = normal); a clock's text follows the
+     /// fence size instead.
+     #[serde(default, skip_serializing_if = "Option::is_none")]
+@@ -1517,6 +1538,122 @@ pub struct AppearanceOverride {
+     pub transparent_on_hover: bool,
+ }
+ 
++pub const DEFAULT_ROLLED_TITLE_DARKNESS: u8 = 30;
++
++impl AppearanceOverride {
++    pub fn rolled_title_darkness_percent(&self) -> u8 {
++        self.rolled_title_darkness.unwrap_or(DEFAULT_ROLLED_TITLE_DARKNESS).min(100)
++    }
++}
++
++/// A compact, bounded UTF-8 font family name. Copy keeps the hot FenceStyle drawing path cheap
++/// without leaking interned strings from imported configuration.
++#[derive(Clone, Copy, PartialEq, Eq, Hash)]
++pub struct CustomTitleFamily {
++    bytes: [u8; 255],
++    len: u8,
++}
++
++impl CustomTitleFamily {
++    fn new(name: &str) -> Option<Self> {
++        if name.is_empty() || name.len() > 255 || name.trim() != name || name.chars().any(char::is_control) {
++            return None;
++        }
++        let mut bytes = [0; 255];
++        bytes[..name.len()].copy_from_slice(name.as_bytes());
++        Some(Self { bytes, len: name.len() as u8 })
++    }
++    fn as_str(&self) -> &str {
++        // Constructed only from an intact UTF-8 string.
++        std::str::from_utf8(&self.bytes[..usize::from(self.len)]).unwrap_or("")
++    }
++}
++
++impl std::fmt::Debug for CustomTitleFamily {
++    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
++        self.as_str().fmt(f)
++    }
++}
++
++/// Theme default, previous built-in presets (retained for existing settings), or any installed
++/// font family selected by name. The wire format is "font:<family>" for a custom face.
++#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Hash)]
++pub enum TitleFamily {
++    #[default]
++    Theme,
++    SegoeUi,
++    MicrosoftYahei,
++    MicrosoftJhenghei,
++    YuGothicUi,
++    Meiryo,
++    Arial,
++    Consolas,
++    TimesNewRoman,
++    Custom(CustomTitleFamily),
++}
++
++impl TitleFamily {
++    pub fn is_theme(&self) -> bool { *self == Self::Theme }
++
++    pub fn family(&self) -> Option<&str> {
++        Some(match self {
++            Self::Theme => return None,
++            Self::SegoeUi => "Segoe UI",
++            Self::MicrosoftYahei => "Microsoft YaHei UI",
++            Self::MicrosoftJhenghei => "Microsoft JhengHei UI",
++            Self::YuGothicUi => "Yu Gothic UI",
++            Self::Meiryo => "Meiryo UI",
++            Self::Arial => "Arial",
++            Self::Consolas => "Consolas",
++            Self::TimesNewRoman => "Times New Roman",
++            Self::Custom(name) => name.as_str(),
++        })
++    }
++
++    pub fn parse(value: &str) -> Option<Self> {
++        Some(match value {
++            "theme" => Self::Theme,
++            "segoeUi" => Self::SegoeUi,
++            "microsoftYahei" => Self::MicrosoftYahei,
++            "microsoftJhenghei" => Self::MicrosoftJhenghei,
++            "yuGothicUi" => Self::YuGothicUi,
++            "meiryo" => Self::Meiryo,
++            "arial" => Self::Arial,
++            "consolas" => Self::Consolas,
++            "timesNewRoman" => Self::TimesNewRoman,
++            other => Self::Custom(CustomTitleFamily::new(other.strip_prefix("font:")?)?),
++        })
++    }
++
++    fn wire(&self) -> std::borrow::Cow<'_, str> {
++        use std::borrow::Cow;
++        Cow::Borrowed(match self {
++            Self::Theme => "theme",
++            Self::SegoeUi => "segoeUi",
++            Self::MicrosoftYahei => "microsoftYahei",
++            Self::MicrosoftJhenghei => "microsoftJhenghei",
++            Self::YuGothicUi => "yuGothicUi",
++            Self::Meiryo => "meiryo",
++            Self::Arial => "arial",
++            Self::Consolas => "consolas",
++            Self::TimesNewRoman => "timesNewRoman",
++            Self::Custom(name) => return Cow::Owned(format!("font:{}", name.as_str())),
++        })
++    }
++}
++
++impl Serialize for TitleFamily {
++    fn serialize<S: serde::Serializer>(&self, s: S) -> Result<S::Ok, S::Error> {
++        s.serialize_str(&self.wire())
++    }
++}
++impl<'de> Deserialize<'de> for TitleFamily {
++    fn deserialize<D: serde::Deserializer<'de>>(d: D) -> Result<Self, D::Error> {
++        let value = String::deserialize(d)?;
++        Self::parse(&value).ok_or_else(|| serde::de::Error::custom("invalid title font family"))
++    }
++}
++
+ #[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
+ #[cfg_attr(feature = "schema", derive(schemars::JsonSchema))]
+ #[serde(rename_all = "camelCase")]
+@@ -4157,6 +4294,75 @@ mod tests {
+ 
+     /// Settings from before `rollUp.hideCountAndChevron` keep the count and chevron; the switch
+     /// saves and loads back.
++    #[test]
++    fn custom_title_font_preserves_installed_name_and_legacy_values() {
++        let value = TitleFamily::parse("font:Malgun Gothic").unwrap();
++        assert_eq!(value.family(), Some("Malgun Gothic"));
++        assert_eq!(serde_json::to_value(value).unwrap(), "font:Malgun Gothic");
++        let non_ascii = TitleFamily::parse("font:\u{5FAE}\u{8F6F}\u{96C5}\u{9ED1}").unwrap();
++        assert_eq!(serde_json::from_value::<TitleFamily>(serde_json::to_value(non_ascii).unwrap()).unwrap(), non_ascii);
++        assert_eq!(TitleFamily::parse("microsoftYahei"), Some(TitleFamily::MicrosoftYahei));
++        assert_eq!(TitleFamily::parse("font:"), None);
++        assert_eq!(TitleFamily::parse("font:bad\nname"), None);
++        assert_eq!(TitleFamily::parse(&format!("font:{}", "x".repeat(256))), None);
++    }
++
++    #[test]
++    fn independent_title_and_label_font_roundtrip() {
++        let mut settings = Settings::default();
++        settings.font = Some("Arial".into());
++        settings.label_color = LabelColor::Black;
++        let appearance = AppearanceOverride {
++            title_family: TitleFamily::MicrosoftYahei,
++            title_rgb: Some([255, 255, 255]),
++            ..Default::default()
++        };
++        let settings_json = serde_json::to_value(&settings).unwrap();
++        let appearance_json = serde_json::to_value(&appearance).unwrap();
++        assert_eq!(settings_json["font"], "Arial");
++        assert_eq!(settings_json["labelColor"], "black");
++        assert!(settings_json.get("titleFont").is_none());
++        assert!(settings_json.get("titleTextColor").is_none());
++        assert_eq!(appearance_json["titleFamily"], "microsoftYahei");
++        assert_eq!(appearance_json["titleRgb"], serde_json::json!([255,255,255]));
++        assert_eq!(serde_json::from_value::<AppearanceOverride>(appearance_json).unwrap(), appearance);
++    }
++
++    #[test]
++    fn rolled_title_darkening_defaults_on_and_roundtrips() {
++        let mut a = AppearanceOverride::default();
++        let v = serde_json::to_value(&a).unwrap();
++        assert!(v.get("disableRolledTitleDarken").is_none());
++        assert!(v.get("rolledTitleDarkness").is_none());
++        let legacy: AppearanceOverride = serde_json::from_value(v).unwrap();
++        assert!(!legacy.disable_rolled_title_darken);
++        assert_eq!(legacy.rolled_title_darkness_percent(), 30);
++        a.disable_rolled_title_darken = true;
++        a.rolled_title_darkness = Some(65);
++        let v = serde_json::to_value(&a).unwrap();
++        assert_eq!(v["disableRolledTitleDarken"], true);
++        assert_eq!(v["rolledTitleDarkness"], 65);
++        assert_eq!(serde_json::from_value::<AppearanceOverride>(v).unwrap(), a);
++        a.rolled_title_darkness = Some(255);
++        assert_eq!(a.rolled_title_darkness_percent(), 100);
++    }
++
++    #[test]
++    fn independent_count_and_accent_roundtrip() {
++        let mut v = serde_json::to_value(Settings::default()).unwrap();
++        v["rollUp"].as_object_mut().unwrap().remove("hideRolledCount");
++        let mut settings: Settings = serde_json::from_value(v).unwrap();
++        assert!(!settings.roll_up.hide_rolled_count);
++        settings.roll_up.hide_rolled_count = true;
++        assert!(!settings.roll_up.hide_count_and_chevron);
++        let v = serde_json::to_value(settings).unwrap();
++        assert_eq!(v["rollUp"]["hideRolledCount"], true);
++        let a = AppearanceOverride { tint_system_accent: true, ..Default::default() };
++        let v = serde_json::to_value(&a).unwrap();
++        assert_eq!(v["tintSystemAccent"], true);
++        assert_eq!(serde_json::from_value::<AppearanceOverride>(v).unwrap(), a);
++    }
++
+     #[test]
+     fn hide_count_and_chevron_defaults_off_and_roundtrips() {
+         let mut json = serde_json::to_value(Settings::default()).unwrap();
+diff --git a/crates/ipc/src/dto.rs b/crates/ipc/src/dto.rs
+index ad1f48a..c8ee4b1 100644
+--- a/crates/ipc/src/dto.rs
++++ b/crates/ipc/src/dto.rs
+@@ -1,3 +1,4 @@
++// Modified for the unofficial PecoFence-WinRust compatibility edition (2026-12-30).
+ //! Result shapes. Enumerations that the settings page already exposes as strings (`opacity`,
+ //! `layout`, `sort`, …) stay strings here, so `fence get` output can be fed straight back into
+ //! `fence set`.
+@@ -167,6 +168,10 @@ pub struct ScriptDto {
+     pub running: bool,
+ }
+ 
++fn default_rolled_title_darkness() -> u8 {
++    pecofence_core::DEFAULT_ROLLED_TITLE_DARKNESS
++}
++
+ #[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
+ #[cfg_attr(feature = "describe", derive(schemars::JsonSchema))]
+ #[serde(rename_all = "camelCase")]
+@@ -222,6 +227,8 @@ pub struct FenceDto {
+     /// `windowRect` is what shows.
+     #[serde(default)]
+     pub dock: Option<pecofence_core::HorizontalAnchor>,
++    #[serde(default)]
++    pub dock_top: bool,
+     /// The bottom edge is the one that stays put: an `expandUpward` fence that opened upward,
+     /// or rolled up with its title row at the bottom of `rect` (`fence resize` keeps it).
+     #[serde(default)]
+@@ -276,6 +283,16 @@ pub struct FenceDto {
+     pub title_color: String,
+     /// `small` | `normal` | `large` | `extraLarge`.
+     pub title_size: String,
++    /// Per-window title family, "theme" for the original font.
++    #[serde(default)]
++    pub title_family: String,
++    /// Independent header tint, or null to use the normal glass.
++    #[serde(default)]
++    pub title_bar_color: Option<String>,
++    #[serde(default = "super::default_true")]
++    pub darken_rolled_title: bool,
++    #[serde(default = "default_rolled_title_darkness")]
++    pub rolled_title_darkness: u8,
+     /// 文字大小 of a note or script fence: `small` | `normal` | `large` | `extraLarge`
+     /// (`normal` for other fences; a clock's text follows the fence size).
+     #[serde(default)]
+diff --git a/crates/platform/src/desktop.rs b/crates/platform/src/desktop.rs
+index 5c42399..80b2a0f 100644
+--- a/crates/platform/src/desktop.rs
++++ b/crates/platform/src/desktop.rs
+@@ -1,3 +1,4 @@
++// Modified for the unofficial PecoFence-WinRust compatibility edition (2026-12-30).
+ //! Desktop shell window discovery and z-order anchoring (plan §5.1 / §5.2).
+ //!
+ //! Two separate decisions, per the review:
+@@ -29,6 +30,8 @@ pub enum HostKind {
+     WorkerW,
+     /// Fallback: root ancestor of the FolderView list view.
+     ListViewRoot,
++    /// WinRust replacement desktop, only in the opt-in compatibility mode.
++    WinRust,
+ }
+ 
+ #[derive(Clone, Copy, Debug, PartialEq, Eq)]
+@@ -442,8 +445,60 @@ unsafe extern "system" fn enum_proc(hwnd: HWND, data: LPARAM) -> windows_core::B
+     windows_core::BOOL(1)
+ }
+ 
++/// Experimental WinRust support is deliberately opt-in; native Explorer stays unchanged.
++pub fn winrust_compat_requested() -> bool {
++    matches!(std::env::var("PECOFENCE_WINRUST_COMPAT").as_deref(), Ok("1"))
++}
++
++/// WinRust v0.9.0 exposes a top-level Progman named rs-desktop. Validate the hosting
++/// executable as well, so an unrelated Progman or a spoofed window title is not an anchor.
++pub fn winrust_desktop_window() -> Option<HWND> {
++    if !winrust_compat_requested() {
++        return None;
++    }
++    let class = to_wide("Progman");
++    let title = to_wide("rs-desktop");
++    // SAFETY: The two NUL-terminated UTF-16 strings live through the call.
++    let hwnd = unsafe {
++        FindWindowExW(None, None, PCWSTR(class.as_ptr()), PCWSTR(title.as_ptr()))
++    };
++    if hwnd.0.is_null() || !has_visible_surface(hwnd) {
++        return None;
++    }
++    let pid = window_pid(hwnd);
++    let image = crate::process::image_path(pid)?;
++    let name = image.file_name()?.to_str()?;
++    if !is_winrust_desktop_image(name) {
++        return None;
++    }
++    Some(hwnd)
++}
++
++fn is_winrust_desktop_image(name: &str) -> bool {
++    name.eq_ignore_ascii_case("rust-explorer.exe")
++}
++
++#[cfg(test)]
++#[test]
++fn winrust_desktop_image_requires_the_replacement_executable() {
++    assert!(is_winrust_desktop_image("rust-explorer.exe"));
++    assert!(is_winrust_desktop_image("Rust-Explorer.EXE"));
++    assert!(!is_winrust_desktop_image("explorer.exe"));
++    assert!(!is_winrust_desktop_image("rs-files.exe"));
++    assert!(!is_winrust_desktop_image("rust-explorer.exe.bak"));
++}
++
+ /// Resolves the current desktop icon host. Never cache the result across events.
+ pub fn resolve_icon_host(generation: Generation) -> Option<IconHost> {
++    if let Some(host) = winrust_desktop_window() {
++        // WinRust's optional DefView child is a wallpaper/input stand-in, not Explorer's
++        // FolderView. Do not expose it to native icon-control code.
++        return Some(IconHost {
++            host,
++            def_view: HWND::default(),
++            kind: HostKind::WinRust,
++        });
++    }
+     let progman = shell_window();
+     if progman.0.is_null() || class_name(progman) != "Progman" {
+         return None;
+diff --git a/crates/platform/src/live_wallpaper.rs b/crates/platform/src/live_wallpaper.rs
+index 7b06e5d..cd1474c 100644
+--- a/crates/platform/src/live_wallpaper.rs
++++ b/crates/platform/src/live_wallpaper.rs
+@@ -1,3 +1,4 @@
++// Modified for the unofficial PecoFence-WinRust compatibility edition (2026-12-30).
+ //! Live wallpapers (Wallpaper Engine, Lively, ...): another program's player window inside the
+ //! desktop's wallpaper layer, which hides the Windows wallpaper, and that window's pixels.
+ 
+@@ -56,7 +57,8 @@ fn is_overlay(hwnd: HWND) -> bool {
+ /// Windows 11 24H2+ into Progman, between the icons and Explorer's own wallpaper WorkerW.
+ /// About 20 to 40 us.
+ pub fn windows() -> Vec<(HWND, RECT)> {
+-    let progman = shell_window();
++    let winrust = crate::desktop::winrust_desktop_window();
++    let progman = winrust.unwrap_or_else(shell_window);
+     if progman.0.is_null() || class_name(progman) != "Progman" {
+         return Vec::new();
+     }
+@@ -79,6 +81,7 @@ pub fn windows() -> Vec<(HWND, RECT)> {
+                 && is_visible(child)
+                 && !is_cloaked(child)
+                 && !is_overlay(child)
++                && (winrust.is_none() || winrust_wallpaper_player(child))
+             {
+                 out.push((child, window_rect(child)));
+             }
+@@ -88,6 +91,16 @@ pub fn windows() -> Vec<(HWND, RECT)> {
+     out
+ }
+ 
++/// Only capture a known wallpaper player's window in the replacement desktop, not an
++/// arbitrary third-party child or its controls. The verified WinRust parent is checked above.
++fn winrust_wallpaper_player(hwnd: HWND) -> bool {
++    let class = class_name(hwnd);
++    let path = crate::process::image_path(window_pid(hwnd));
++    let file = path.as_deref().and_then(|p| p.file_name()).and_then(|n| n.to_str()).unwrap_or("");
++    (class.starts_with("WPE") && (file.eq_ignore_ascii_case("wallpaper32.exe") || file.eq_ignore_ascii_case("wallpaper64.exe")))
++        || (class.starts_with("Lively") && (file.eq_ignore_ascii_case("Lively.exe") || file.to_ascii_lowercase().starts_with("lively.player.")))
++}
++
+ /// The window of `live` covering at least 90 % of `monitor`.
+ pub fn covering(live: &[(HWND, RECT)], monitor: RECT) -> Option<(HWND, RECT)> {
+     let area = (monitor.right - monitor.left) as i64 * (monitor.bottom - monitor.top) as i64;
+diff --git a/crates/platform/src/shell_icons.rs b/crates/platform/src/shell_icons.rs
+index a4d9192..13f77a1 100644
+--- a/crates/platform/src/shell_icons.rs
++++ b/crates/platform/src/shell_icons.rs
+@@ -1,3 +1,4 @@
++// Modified for the unofficial PecoFence-WinRust compatibility edition (2026-12-30).
+ //! Reading and toggling the "Show desktop icons" shell setting (plan §5.3).
+ //!
+ //! Reading uses `SHGetSetSettings(SSF_HIDEICONS)`. Toggling sends the same `WM_COMMAND 0x7402`
+@@ -90,6 +91,9 @@ pub fn icons_only() -> bool {
+ /// Sends the toggle command to the desktop view (falls back to `Progman` when `def_view` is
+ /// null). Returns false if Explorer did not answer within the timeout.
+ pub fn toggle_desktop_icons(def_view: HWND, fallback: HWND) -> bool {
++    if crate::desktop::winrust_compat_requested() {
++        return false;
++    }
+     let target = if def_view.0.is_null() {
+         fallback
+     } else {
+@@ -530,6 +534,9 @@ fn toggle_within(
+     fallback: HWND,
+     wait: std::time::Duration,
+ ) -> IconToggle {
++    if crate::desktop::winrust_compat_requested() {
++        return IconToggle::Failed;
++    }
+     use std::sync::atomic::Ordering;
+     let started = std::time::Instant::now();
+     let want = if hidden { TOGGLE_HIDE } else { TOGGLE_SHOW };
+diff --git a/crates/platform/src/wallpaper.rs b/crates/platform/src/wallpaper.rs
+index f248c77..f12be87 100644
+--- a/crates/platform/src/wallpaper.rs
++++ b/crates/platform/src/wallpaper.rs
+@@ -1,3 +1,4 @@
++// Modified for the unofficial PecoFence-WinRust compatibility edition (2026-12-30).
+ //! Per-monitor wallpaper discovery (`IDesktopWallpaper`) and WIC decoding to a small BGRA buffer.
+ 
+ use crate::bindings::*;
+@@ -885,6 +886,23 @@ impl ExplorerObject {
+     /// [`query`], with this object kept for the next read.
+     pub fn query(&mut self) -> Result<WallpaperSnapshot> {
+         let set_from = picture_setting();
++        // WinRust replaces Explorer's desktop COM server. Read the documented Windows
++        // picture/monitor settings instead, so live-wallpaper discovery also gets a snapshot.
++        if crate::desktop::winrust_desktop_window().is_some() {
++            self.kept = None;
++            let (monitors, replaced) = monitors_of_windows(set_from.as_deref());
++            let snapshot = WallpaperSnapshot {
++                position: position_setting(),
++                background: background_setting(),
++                monitors,
++            };
++            let (pictures, windows_copies) = count_pictures(&snapshot.monitors);
++            note_read(&snapshot, ReadFacts {
++                asked_explorer: false, listed: 0, with_rectangle: 0, rect_error: 0,
++                monitors: snapshot.monitors.len() as u32, pictures, windows_copies, replaced,
++            });
++            return Ok(snapshot);
++        }
+         // A file that is gone, or that is there and is no picture any more (overwritten in
+         // place): Explorer cannot load either, and that is when a new object turns its record
+         // over. A file that is another picture than the one Windows copied ([`shown_file`])
+diff --git a/crates/render/src/custom_theme.rs b/crates/render/src/custom_theme.rs
+index 58f71b1..11a8e3b 100644
+--- a/crates/render/src/custom_theme.rs
++++ b/crates/render/src/custom_theme.rs
+@@ -1,3 +1,4 @@
++// Modified for the unofficial PecoFence-WinRust compatibility edition (2026-12-30).
+ //! Custom themes: a JSON file in the configuration's `themes` folder that starts from Fluent
+ //! or Liquid Glass and replaces some of its values. Keys at the top level apply to both
+ //! colour modes; the same keys inside `light` or `dark` apply to that mode and win. Fonts are
+@@ -421,7 +422,7 @@ mod tests {
+         for theme in [light, dark] {
+             assert_eq!(theme.material.blur_sigma_dip, 6.0);
+             assert_eq!(theme.lens.refraction, 0.9);
+-            assert_eq!(theme.lens.rim_light, 1.0);
++            assert_eq!(theme.lens.rim_light, 1.30);
+         }
+         assert_eq!(light.text_primary, ColorF::from_rgba8(0, 0, 0, 0xFF));
+         assert_eq!(
+diff --git a/crates/render/src/fence_chrome.rs b/crates/render/src/fence_chrome.rs
+index 10db64e..8b22577 100644
+--- a/crates/render/src/fence_chrome.rs
++++ b/crates/render/src/fence_chrome.rs
+@@ -1,3 +1,4 @@
++// Modified for the unofficial PecoFence-WinRust compatibility edition (2026-12-30).
+ //! Draws the fence "chrome" (backdrop, title bar, divider, stroke) and the icon grid content.
+ //!
+ //! Liquid Glass shares its rounded geometry with the compositor clip and header controls.
+@@ -119,8 +120,18 @@ struct ClockFonts {
+     date_format: TextFormat,
+ }
+ 
++pub struct TitleFamilyScope<'a> {
++    selected: &'a Cell<pecofence_core::TitleFamily>,
++    previous: pecofence_core::TitleFamily,
++}
++impl Drop for TitleFamilyScope<'_> {
++    fn drop(&mut self) { self.selected.set(self.previous); }
++}
++
+ pub struct FenceChrome {
+     title_fonts: RefCell<TitleFonts>,
++    fence_title_fonts: RefCell<std::collections::HashMap<pecofence_core::TitleFamily, TitleFonts>>,
++    selected_title_family: Cell<pecofence_core::TitleFamily>,
+     count_format: TextFormat,
+     label_font: RefCell<LabelFont>,
+     glyph_format: TextFormat,
+@@ -459,6 +470,12 @@ pub struct FenceStyle {
+     /// The tint washes only the title row.
+     pub tint_title_only: bool,
+     pub title_color: Option<ColorF>,
++    /// Font family shared by the title and tabs of this window.
++    pub title_family: pecofence_core::TitleFamily,
++    /// Optional independent color for the header band.
++    pub title_bar: Option<ColorF>,
++    /// Collapsed-header wash strength in percent (None = 30, Some(0) = disabled).
++    pub rolled_title_darkness: Option<u8>,
+     /// 0 = small (12), 1 = normal (14), 2 = large (16), 3 = extra large (18).
+     pub title_size: u8,
+     /// Title position in the row (the global 标题对齐 setting).
+@@ -1597,23 +1614,25 @@ fn draw_plate(
+ 
+     // A single 1 px rim, lit from the upper left and snapped to device pixels at every DPI.
+     let rim_rect = px.ring(shape, radius);
+-    if sampled_material && theme.liquid_glass {
+-        // The GPU material lights its own rim (kube's specular ring).
+-        if !matches!(backdrop, Backdrop::GpuGlass { .. }) {
+-            let saved = session.transform();
+-            session.set_transform(&(Matrix3x2::translation(0.0, plate_top) * saved));
+-            let drawn = crate::liquid_glass::draw_reflection(
+-                session,
+-                theme,
+-                scale,
+-                width,
+-                outer.height(),
+-                pill_a,
+-                opacity,
+-            );
+-            session.set_transform(&saved);
+-            drawn?;
+-        }
++    if theme.liquid_glass {
++        // Even a pane whose backdrop cannot be sampled can show the specular glass edge.
++        // The GPU path also gets this crisp reflection over its optical colour separation.
++        let saved = session.transform();
++        session.set_transform(&(Matrix3x2::translation(shape.left, shape.top) * saved));
++        let mut glass_theme = *theme;
++        glass_theme.corner_radius = radius;
++        let drawn = crate::liquid_glass::draw_reflection(
++            session,
++            &glass_theme,
++            scale,
++            shape.width(),
++            shape.height(),
++            pill_a,
++            opacity,
++            plate_a,
++        );
++        session.set_transform(&saved);
++        drawn?;
+     } else if sampled_material {
+         let rim = bitmaps.linear_gradient(
+             session,
+@@ -2831,6 +2850,8 @@ impl FenceChrome {
+             Self::build_tool_format(font_text(), CLOCK_DATE_DIP, FontWeight::NORMAL, true)?;
+         let chrome = Self {
+             title_fonts: RefCell::new(Self::build_title_fonts(None, 600)?),
++            fence_title_fonts: RefCell::new(std::collections::HashMap::new()),
++            selected_title_family: Cell::new(pecofence_core::TitleFamily::Theme),
+             count_format,
+             label_font,
+             glyph_format,
+@@ -2916,9 +2937,33 @@ impl FenceChrome {
+             }
+         }
+         *self.title_fonts.borrow_mut() = Self::build_title_fonts(face, weight)?;
++        self.fence_title_fonts.borrow_mut().clear();
+         Ok(true)
+     }
+ 
++    /// Selects the window-local title face while its UI is laid out or drawn. The scope
++    /// restores the previous choice even when nested calls or early returns occur.
++    pub fn select_title_family(&self, family: pecofence_core::TitleFamily) -> TitleFamilyScope<'_> {
++        let previous = self.selected_title_family.replace(family);
++        TitleFamilyScope { selected: &self.selected_title_family, previous }
++    }
++
++    fn active_title_fonts(&self) -> Ref<'_, TitleFonts> {
++        let family = self.selected_title_family.get();
++        if let Some(face) = family.family() {
++            if !self.fence_title_fonts.borrow().contains_key(&family) {
++                let weight = self.title_fonts.borrow().weight;
++                if let Ok(fonts) = Self::build_title_fonts(Some(face), weight) {
++                    self.fence_title_fonts.borrow_mut().insert(family, fonts);
++                }
++            }
++            if self.fence_title_fonts.borrow().contains_key(&family) {
++                return Ref::map(self.fence_title_fonts.borrow(), |fonts| &fonts[&family]);
++            }
++        }
++        self.title_fonts.borrow()
++    }
++
+     /// Leading, top-aligned text of a tool fence, wrapped or on one line.
+     fn build_tool_format(
+         family: &str,
+@@ -3033,14 +3078,14 @@ impl FenceChrome {
+ 
+     /// The titles' font: the theme's face (None: the built-in Segoe UI Variable) and weight.
+     pub fn title_font(&self) -> (Option<String>, i32) {
+-        let fonts = self.title_fonts.borrow();
++        let fonts = self.active_title_fonts();
+         (fonts.face.clone(), fonts.weight)
+     }
+ 
+     /// Width of `title` on one line at title size `size`, in DIPs (kept per text and size).
+     fn title_width(&self, title: &str, size: u8) -> f32 {
+         const KEPT: usize = 256;
+-        let fonts = self.title_fonts.borrow();
++        let fonts = self.active_title_fonts();
+         let key = (size.min(3), title.to_string());
+         if let Some(w) = fonts.widths.borrow().get(&key) {
+             return *w;
+@@ -3067,14 +3112,14 @@ impl FenceChrome {
+ 
+     /// Title at 12 / 14 / 16 / 18 px for the per-fence "title size" option (0 to 3).
+     pub fn title_format(&self, size: u8) -> Ref<'_, TextFormat> {
+-        Ref::map(self.title_fonts.borrow(), |f| {
++        Ref::map(self.active_title_fonts(), |f| {
+             &f.titles[usize::from(size.min(3))]
+         })
+     }
+ 
+     /// Layout, drawing and tooltip fitting all use the same title size.
+     pub fn tab_format(&self, size: u8) -> Ref<'_, TextFormat> {
+-        Ref::map(self.title_fonts.borrow(), |f| {
++        Ref::map(self.active_title_fonts(), |f| {
+             &f.tabs[usize::from(size.min(3))]
+         })
+     }
+@@ -3676,7 +3721,7 @@ impl FenceChrome {
+     /// Caption format of a left tab column row: semibold for the shown tab.
+     fn rail_title_format(&self, size: u8, active: bool) -> Ref<'_, TextFormat> {
+         let i = usize::from(size.min(3));
+-        Ref::map(self.title_fonts.borrow(), |f| {
++        Ref::map(self.active_title_fonts(), |f| {
+             if active {
+                 &f.titles[i]
+             } else {
+@@ -3766,6 +3811,7 @@ impl FenceChrome {
+         state: TitleState,
+         style: FenceStyle,
+     ) -> Result<()> {
++        let _font_scope = self.select_title_family(style.title_family);
+         session.clear(ColorF::TRANSPARENT);
+         let px = Px::new(scale);
+         // Per-fence opacity: <1 thins the layer over the glass, >1 adds a solid veil on top.
+@@ -3820,6 +3866,37 @@ impl FenceChrome {
+                 state.edge_top && outer.top <= 0.0,
+             )?;
+         }
++        // An independent title-bar color is painted over the base plate before any
++        // header controls and text. Keep the normal rounded outer clip and reveal fade.
++        // Dim only the collapsed title, following the existing roll animation.
++        // The black wash is separate from the user-selected title-bar colour,
++        // including when the body itself is completely transparent.
++        let shade_strength = style.rolled_title_darkness
++            .unwrap_or(pecofence_core::DEFAULT_ROLLED_TITLE_DARKNESS).min(100) as f32 / 100.0;
++        let rolled_shade = shade_strength * if style.strip.is_some() { 1.0 } else { roll_t.clamp(0.0, 1.0) };
++        if title_a > 0.0 && ((plate_a > 0.0 && style.title_bar.is_some()) || rolled_shade > 0.0) {
++            let band = if style.strip.is_some() {
++                Rect::from_xywh(1.0, 1.0, (width - 2.0).max(0.0), (height - 2.0).max(0.0))
++            } else if column {
++                Rect::from_xywh(1.0, 1.0, (style.tab_rail - 2.0).max(0.0), (height - 2.0).max(0.0))
++            } else {
++                Rect::from_xywh(1.0, title_row_dy(style, theme, scale, height) + 1.0,
++                    (width - 2.0).max(0.0), (title_h - 2.0).max(0.0))
++            };
++            if band.width() > 0.0 && band.height() > 0.0 {
++                let shape = RoundedRect::uniform(band, radius.min(band.width().min(band.height()) * 0.5));
++                if let Some(color) = style.title_bar.filter(|_| plate_a > 0.0) {
++                    let brush = session.create_solid_brush(with_alpha(color, 0.86 * title_a * plate_a * opacity.min(1.0)))?;
++                    session.fill_rounded_rect(&shape, &brush);
++                }
++                if rolled_shade > 0.0 {
++                    let shade = ColorF { r: 0.0, g: 0.0, b: 0.0,
++                        a: rolled_shade * title_a };
++                    let brush = session.create_solid_brush(shade)?;
++                    session.fill_rounded_rect(&shape, &brush);
++                }
++            }
++        }
+         if style.strip.is_some() {
+             let area = (width, height);
+             return self.draw_strip(
+@@ -3982,7 +4059,10 @@ impl FenceChrome {
+         // The fence's own 「标题颜色」, else the theme's title colour, else the text colour.
+         let title_ink = style
+             .title_color
+-            .unwrap_or_else(|| foreground.title_ink(foreground.text_primary));
++            .unwrap_or_else(|| {
++                let ink = foreground.title_ink(foreground.text_primary);
++                style.title_bar.map_or(ink, |band| crate::theme::legible_on(ink, band, foreground.text_primary.r > 0.5))
++            });
+         let text = session.create_solid_brush(with_alpha(title_ink, title_a))?;
+         let secondary =
+             session.create_solid_brush(with_alpha(foreground.text_secondary, title_a))?;
+@@ -4475,7 +4555,7 @@ impl FenceChrome {
+                 text.push('\u{200A}');
+             }
+         }
+-        let fonts = self.title_fonts.borrow();
++        let fonts = self.active_title_fonts();
+         let h = TextLayout::new(&text, &fonts.strip, DOCK_STRIP_W, 10_000.0)
+             .map_or(0.0, |l| l.metrics().height);
+         (h, text)
+@@ -4514,7 +4594,10 @@ impl FenceChrome {
+         let foreground = header_foreground(backdrop, theme, 11, area, scale, opacity, style.tint);
+         let ink = style
+             .title_color
+-            .unwrap_or_else(|| foreground.title_ink(foreground.text_primary));
++            .unwrap_or_else(|| {
++                let ink = foreground.title_ink(foreground.text_primary);
++                style.title_bar.map_or(ink, |band| crate::theme::legible_on(ink, band, foreground.text_primary.r > 0.5))
++            });
+         let text = session.create_solid_brush(ink)?;
+         let name = name.trim();
+         if name.is_empty() {
+@@ -4541,7 +4624,7 @@ impl FenceChrome {
+         };
+         let area = Rect::from_xywh(area.left + dx, area.top, width, area.height());
+         let fx = text_edge(&foreground, ink, 1.0, false);
+-        let format = &self.title_fonts.borrow().strip;
++        let format = &self.active_title_fonts().strip;
+         self.draw_caption(session, &shown, format, &area, &text, fx);
+         Ok(())
+     }
+diff --git a/crates/render/src/gpu_glass.rs b/crates/render/src/gpu_glass.rs
+index 4a6bc52..8d1d7e2 100644
+--- a/crates/render/src/gpu_glass.rs
++++ b/crates/render/src/gpu_glass.rs
+@@ -1,3 +1,4 @@
++// Modified for the unofficial PecoFence-WinRust compatibility edition (2026-12-30).
+ //! GPU glass over a shared wallpaper texture. Movement only updates a transform:
+ //! the displacement field, specular ring, source upload and effect graph stay resident.
+ use crate::{Image, MonitorBackdrop, gpu_bindings as b, theme::Lens};
+@@ -10,7 +11,7 @@ use windows_core::{Interface, Result};
+ 
+ /// How much Liquid Glass frosts a live wallpaper frame, in DIPs. The still path applies the
+ /// same blur on the CPU (`MonitorRecipe::show_live`).
+-pub const LIVE_FROST_DIP: f32 = 3.0;
++pub const LIVE_FROST_DIP: f32 = 1.2;
+ 
+ /// A live wallpaper window's latest frame, on the renderer's Direct3D device.
+ #[derive(Clone, Copy, Debug)]
+@@ -302,7 +303,7 @@ pub struct Stats {
+ 
+ /// kube.io's SVG chain: displace the backdrop once, let a strongly saturated copy of the
+ /// refracted backdrop show through the specular ring, then light the ring itself.
+-const RIM_SATURATION: f32 = 6.0;
++const RIM_SATURATION: f32 = 3.2;
+ /// The most a plate's lens map is stretched or squeezed in height while a title row glides
+ /// (`GpuGlass::draw`'s `rest_h`): a 36 DIP row over a plate 150 DIP high or more.
+ const MAX_STRETCH: f32 = 1.33;
+diff --git a/crates/render/src/liquid_glass.rs b/crates/render/src/liquid_glass.rs
+index 0c27909..6f447b0 100644
+--- a/crates/render/src/liquid_glass.rs
++++ b/crates/render/src/liquid_glass.rs
+@@ -1,3 +1,4 @@
++// Modified for the unofficial PecoFence-WinRust compatibility edition (2026-12-30).
+ //! Cached Liquid Glass optics over the monitor wallpaper.
+ //!
+ //! The GPU plate (`displacement_field`, evaluated by `gpu_glass`) follows kube.io's model:
+@@ -22,19 +23,21 @@ pub fn draw_reflection(
+     height: f32,
+     hover: f32,
+     opacity: f32,
++    plate_a: f32,
+ ) -> Result<()> {
+     let radius = theme.corner_radius.min(width.min(height) * 0.5).max(0.0);
+-    let light = 0.85 + 0.15 * opacity.min(1.0) + hover.clamp(0.0, 1.0) * 0.18;
++    let light = (0.85 + 0.15 * opacity.min(1.0) + hover.clamp(0.0, 1.0) * 0.18) * plate_a;
+     let white = ColorF::new(1.0, 1.0, 1.0, 1.0);
+     let clear = ColorF::TRANSPARENT;
+     let wash = session.create_linear_gradient(
+         Vector2::new(0.0, 0.0),
+         Vector2::new(width * 0.3, height.max(1.0)),
+         &[
+-            GradientStop::new(0.0, with_alpha(white, 0.018 * light)),
+-            GradientStop::new(0.18, clear),
+-            GradientStop::new(0.88, clear),
+-            GradientStop::new(1.0, with_alpha(white, 0.008)),
++            GradientStop::new(0.0, with_alpha(white, 0.095 * light)),
++            GradientStop::new(0.19, with_alpha(white, 0.018 * light)),
++            GradientStop::new(0.52, clear),
++            GradientStop::new(0.86, clear),
++            GradientStop::new(1.0, with_alpha(white, 0.055 * light)),
+         ],
+     )?;
+     session.fill_rounded_rect(
+@@ -44,7 +47,7 @@ pub fn draw_reflection(
+     let hair = 1.0 / scale.max(0.5);
+     // Broad reflections are part of the continuous optical surface below. Keep the
+     // sharp outer reflection here, without a second closed contour inside the plate.
+-    for (inset, alpha) in [(0.5 * hair, 1.0), (1.5 * hair, 0.24)] {
++    for (inset, alpha) in [(0.5 * hair, 0.92), (1.5 * hair, 0.36), (2.5 * hair, 0.12)] {
+         if width <= inset * 2.0 || height <= inset * 2.0 {
+             continue;
+         }
+@@ -53,9 +56,10 @@ pub fn draw_reflection(
+             Vector2::new(width * 0.7, height.max(1.0)),
+             &[
+                 GradientStop::new(0.0, with_alpha(theme.glass_rim_top, alpha * light)),
+-                GradientStop::new(0.34, with_alpha(white, alpha * 0.12)),
+-                GradientStop::new(0.64, ColorF::new(0.1, 0.12, 0.15, alpha * 0.18)),
+-                GradientStop::new(1.0, with_alpha(white, alpha * 0.65)),
++                GradientStop::new(0.29, with_alpha(white, alpha * light * 0.30)),
++                GradientStop::new(0.56, ColorF::new(0.10, 0.12, 0.15, alpha * light * 0.22)),
++                GradientStop::new(0.79, with_alpha(white, alpha * light * 0.23)),
++                GradientStop::new(1.0, with_alpha(white, alpha * light * 0.86)),
+             ],
+         )?;
+         session.draw_rounded_rect(
+diff --git a/crates/render/src/theme.rs b/crates/render/src/theme.rs
+index c5d1a0a..93944ac 100644
+--- a/crates/render/src/theme.rs
++++ b/crates/render/src/theme.rs
+@@ -1,3 +1,4 @@
++// Modified for the unofficial PecoFence-WinRust compatibility edition (2026-12-30).
+ //! Fluent and Liquid Glass design tokens for fence chrome.
+ //!
+ //! Interaction tokens follow WinUI; cool neutral surfaces and directional glass edges give
+@@ -532,11 +533,14 @@ impl Theme {
+     pub const fn with_liquid_glass(mut self) -> Self {
+         self.liquid_glass = true;
+         self.corner_radius = 16.0;
++        // A stronger optical bend and bright directional highlights, with the flat face
++        // remaining clear. Theme files can still override either independently.
++        self.lens = Lens { refraction: 1.38, rim_light: 1.30 };
+         self.material = match self.mode {
+             ThemeMode::Dark => MicaTint::LIQUID_DARK,
+             ThemeMode::Light => MicaTint::LIQUID_LIGHT,
+         };
+-        self.glass_rim_top = ColorF::from_rgba8(0xFF, 0xFF, 0xFF, 0xCD);
++        self.glass_rim_top = ColorF::from_rgba8(0xFF, 0xFF, 0xFF, 0xED);
+         match self.mode {
+             ThemeMode::Dark => {
+                 self.solid_fill = ColorF::from_rgba8(0x21, 0x29, 0x35, 0xFA);
+diff --git a/scripts/test-settings-ui.mjs b/scripts/test-settings-ui.mjs
+index 3c646d6..c51f5a7 100644
+--- a/scripts/test-settings-ui.mjs
++++ b/scripts/test-settings-ui.mjs
+@@ -1,3 +1,4 @@
++// Modified for the unofficial PecoFence-WinRust compatibility edition (2026-12-30).
+ // Dependency-free browser regression suite for the actual WebView settings document.
+ // Run: node scripts/test-settings-ui.mjs --run
+ // It opens the page in a headless Edge, Chrome or Chromium (PECOFENCE_UI_TEST_BROWSER names another
+@@ -41,10 +42,10 @@ const fixture = {
+     ],
+   },
+   fences: [
+-    { id: 'fence-a', title: 'Documents', kind: 'virtual', host: null, hostId: 'fence-a', virtualDesktops: ['{B}'], iconSize: 48, spacing: 'normal', spacingPx: 0, labelLines: 2, layout: 'icons', iconAlign: 'left', autoHeight: false, locked: false, excludeFromQuickHide: false, opacity: 'default', tint: null, titleColor: 'theme', titleSize: 'normal', titleOnHover: 'default', openFoldersInside: false, portal: null },
+-    { id: 'fence-b', title: 'Images', kind: 'virtual', host: 'Documents', hostId: 'fence-a', iconSize: 96, spacing: 'loose', spacingPx: 16, labelLines: 1, layout: 'list', autoHeight: true, locked: false, excludeFromQuickHide: false, opacity: 'transparent', tint: null, tabColor: 'E74856', titleColor: 'theme', titleSize: 'normal', titleOnHover: 'default', portal: null },
+-    { id: 'inbox', title: 'Desktop', kind: 'inbox', host: null, hostId: 'inbox', iconSize: 48, spacing: 'normal', spacingPx: 0, labelLines: 3, layout: 'icons', autoHeight: false, locked: true, excludeFromQuickHide: true, opacity: 'solid', tint: '0078D4', tintTitleOnly: true, titleColor: 'tint', titleSize: 'large', titleOnHover: 'hover', hideWhenEmpty: true, desktopLayout: true, openFoldersInside: true, expandUpward: true, portal: null },
+-    { id: 'portal', title: 'Portal', kind: 'portal', host: null, hostId: 'portal', iconSize: 32, spacing: 'compact', spacingPx: -12, labelLines: 0, layout: 'icons', iconAlign: 'center', autoHeight: false, locked: false, excludeFromQuickHide: false, opacity: 'clear', tint: '123456', titleColor: 'ABCDEF', titleSize: 'small', titleOnHover: 'always', portal: { navigate: true, titleIcon: false } },
++    { id: 'fence-a', title: 'Documents', kind: 'virtual', host: null, hostId: 'fence-a', virtualDesktops: ['{B}'], iconSize: 48, spacing: 'normal', spacingPx: 0, labelLines: 2, layout: 'icons', iconAlign: 'left', autoHeight: false, locked: false, excludeFromQuickHide: false, opacity: 'default', opacityPercent: 63, tintSystemAccent: false, titleFamily: 'theme', titleBarColor: null, tint: null, titleColor: 'theme', titleSize: 'normal', titleOnHover: 'default', openFoldersInside: false, portal: null },
++    { id: 'fence-b', title: 'Images', kind: 'virtual', host: 'Documents', hostId: 'fence-a', iconSize: 96, spacing: 'loose', spacingPx: 16, labelLines: 1, layout: 'list', autoHeight: true, locked: false, excludeFromQuickHide: false, opacity: 'transparent', opacityPercent: 0, tint: null, tabColor: 'E74856', titleColor: 'theme', titleSize: 'normal', titleOnHover: 'default', portal: null },
++    { id: 'inbox', title: 'Desktop', kind: 'inbox', host: null, hostId: 'inbox', iconSize: 48, spacing: 'normal', spacingPx: 0, labelLines: 3, layout: 'icons', autoHeight: false, locked: true, excludeFromQuickHide: true, opacity: 'solid', opacityPercent: 100, tint: '0078D4', tintTitleOnly: true, titleColor: 'tint', titleSize: 'large', titleOnHover: 'hover', hideWhenEmpty: true, desktopLayout: true, openFoldersInside: true, expandUpward: true, portal: null },
++    { id: 'portal', title: 'Portal', kind: 'portal', host: null, hostId: 'portal', iconSize: 32, spacing: 'compact', spacingPx: -12, labelLines: 0, layout: 'icons', iconAlign: 'center', autoHeight: false, locked: false, excludeFromQuickHide: false, opacity: 'clear', opacityPercent: 34, tint: '123456', titleColor: 'ABCDEF', titleSize: 'small', titleOnHover: 'always', portal: { navigate: true, titleIcon: false } },
+   ],
+   tintPalette: [{ name: '红', hex: 'E74856' }, { name: '蓝', hex: '0078D4' }, { name: '灰', hex: '7A7574' }],
+   snapshots: [{ id: 'snapshot-a', name: 'Before changes', date: '2026-09-09', fenceCount: 4 }],
+@@ -170,7 +171,7 @@ function bridge() {
+         if (message.name === 'addTemplate' && !state.rules.list.some(r => r.template === message.template)) {
+           // Mirror the host: a new fence plus its rule at the top of the list.
+           const id = 'tpl-' + message.template;
+-          state.fences.push({ id, title: message.template, kind: 'virtual', host: null, iconSize: 48, spacing: 'normal', spacingPx: 0, labelLines: 2, layout: 'icons', autoHeight: false, locked: false, excludeFromQuickHide: false, opacity: 'default', tint: null, titleColor: 'theme', titleSize: 'normal', titleOnHover: 'default', portal: null });
++          state.fences.push({ id, title: message.template, kind: 'virtual', host: null, iconSize: 48, spacing: 'normal', spacingPx: 0, labelLines: 2, layout: 'icons', autoHeight: false, locked: false, excludeFromQuickHide: false, opacity: 'default', opacityPercent: 63, tintSystemAccent: false, titleFamily: 'theme', titleBarColor: null, tint: null, titleColor: 'theme', titleSize: 'normal', titleOnHover: 'default', portal: null });
+           const idle = message.template === 'cleanup';
+           const allOf = idle ? [{ cond: 'type', value: ['installers', 'archives'] }, { cond: 'idleDays', value: { min: 30 } }] : message.template === 'downloads' ? [{ cond: 'fromWeb', value: null }] : [{ cond: 'type', value: [message.template] }];
+           const at = idle ? 0 : state.rules.list.findIndex(r => !r.allOf.some(c => c.cond === 'idleDays'));
+@@ -188,12 +189,16 @@ function bridge() {
+           // 在哪个虚拟桌面显示: `all` or one desktop's id, kept as the list of ids.
+           else if (message.prop === 'virtualDesktops') fence.virtualDesktops = message.value === 'all' ? [] : [message.value];
+           else if (message.prop === 'sort') setSort(fence, message.value);
+-          else if (message.prop !== 'dockTop') fence[message.prop] = message.value;
++          else if (message.prop === 'dockTop') { fence.dockTop = message.value === true; if (fence.dockTop) fence.dock = 'none'; }
++          else fence[message.prop] = message.value;
++          if (['titleColor', 'titleBarColor'].includes(message.prop) && typeof message.value === 'string' && message.value.startsWith('#')) fence[message.prop] = message.value.slice(1).toUpperCase();
++          if (message.prop === 'tint') fence.tintSystemAccent = false;
++          if (message.prop === 'opacityPercent') fence.opacity = ({0:'transparent',34:'clear',63:'default',100:'solid'})[message.value] || (message.value < 63 ? 'clear' : 'solid');
+           if (message.prop === 'spacingPx') fence.spacing = message.value <= -8 ? 'compact' : message.value >= 12 ? 'loose' : 'normal';
+         }
+         // 应用到所有栅栏 and its 撤销: many options of many fences at once.
+         if (message.type === 'setFences') {
+-          const ofWindow = ['opacity', 'transparentOnHover', 'tint', 'tintTitleOnly', 'titleOnHover', 'locked', 'excludeFromQuickHide', 'expandUpward'];
++          const ofWindow = ['darkenRolledTitle', 'rolledTitleDarkness', 'opacity', 'opacityPercent', 'tintSystemAccent', 'transparentOnHover', 'tint', 'tintTitleOnly', 'titleOnHover', 'locked', 'excludeFromQuickHide', 'expandUpward'];
+           for (const c of message.changes) {
+             const fence = state.fences.find(f => f.id === c.id);
+             if (!fence) continue;
+@@ -203,13 +208,14 @@ function bridge() {
+             for (const f of tabs) {
+               if (c.prop === 'sort' && !message.what.endsWith('_undo')) setSort(f, c.value);
+               f[c.prop] = c.value;
++              if (c.prop === 'opacityPercent') f.opacity = ({0:'transparent',34:'clear',63:'default',100:'solid'})[c.value] || (c.value < 63 ? 'clear' : 'solid');
+               if (c.prop === 'tint' && c.value === null && f.titleColor === 'tint') f.titleColor = 'theme';
+             }
+           }
+         }
+         // 新栅栏也用这些设置: the host keeps the 外观 and 布局 of one fence, and says of every
+         // fence whether it is like them.
+-        const keptProps = ['opacity', 'transparentOnHover', 'tint', 'tintTitleOnly', 'titleColor', 'titleSize', 'titleOnHover', 'layout', 'sort', 'sortOrder', 'foldersFirst', 'iconSize', 'spacingPx', 'labelLines', 'iconAlign'];
++        const keptProps = ['opacityPercent', 'transparentOnHover', 'tint', 'tintTitleOnly', 'titleColor', 'titleSize', 'titleOnHover', 'layout', 'sort', 'sortOrder', 'foldersFirst', 'iconSize', 'spacingPx', 'labelLines', 'iconAlign'];
+         const lookOf = fence => JSON.stringify(keptProps.map(p => fence[p] ?? null));
+         if (message.type === 'setNewFences') {
+           const fence = state.fences.find(f => f.id === message.id);
+@@ -1288,7 +1294,7 @@ async function runTests() {
+     assert(doc.getElementById('fenceOpenFolders').style.display === 'none', 'Open-folders-inside offered for a portal');
+     assert(doc.querySelector('[data-fence=portalNavigate]').classList.contains('on') && !doc.querySelector('[data-fence=portalTitleIcon]').classList.contains('on'), 'Portal flags wrong');
+     assert(doc.querySelector('[data-fence=tint]').value === '123456' && doc.querySelector('[data-fence=titleColor]').value === 'ABCDEF', 'Imported custom colours not represented');
+-    assert(doc.querySelector('[data-fence=iconSize]').value === '32' && doc.querySelector('[data-fence=spacingPx]').value === '-12' && doc.querySelector('[data-fence=opacity]').value === 'clear', 'Layout values not shown');
++    assert(doc.querySelector('[data-fence=iconSize]').value === '32' && doc.querySelector('[data-fence=spacingPx]').value === '-12' && doc.querySelector('[data-fence=opacityPercent]').value === '34', 'Layout values not shown');
+     assert(doc.querySelector('[data-fence=iconAlign]').value === 'center', 'Icon alignment not shown');
+     assert(!doc.getElementById('fenceNameLines').classList.contains('disabled') && doc.querySelector('[data-fence=labelLines]').value === '0', 'No-labels choice not shown');
+     assert([...doc.querySelectorAll('#fenceLabelLines option')].map(o => o.value + o.textContent).join() === '0不显示,1一行,2两行,3三行', 'Icon label choices wrong');
+@@ -1428,7 +1434,7 @@ async function runTests() {
+     doc.getElementById('fenceLooksAllBtn').click(); await settle();
+     const looks = batches().at(-1);
+     const props = looks.changes.filter(c => c.id === 'fence-a').map(c => c.prop);
+-    assert(props.indexOf('tint') < props.indexOf('titleColor') && props.includes('opacity'), 'Looks: ' + props.join());
++    assert(props.indexOf('tint') < props.indexOf('titleColor') && props.includes('opacityPercent'), 'Looks: ' + props.join());
+     assert(fence('fence-a').tint === '123456' && fence('fence-a').titleColor === 'ABCDEF' && fence('fence-a').opacity === 'clear', 'fence-a did not take the looks');
+     assert(fence('inbox').opacity === 'solid', 'The desktop-like 「桌面」 took the looks');
+     doc.getElementById('fenceLooksAllBtn').click(); await settle();
+@@ -1453,7 +1459,7 @@ async function runTests() {
+     assert(!use.hidden && use.textContent === '改用这些设置' && !clear.hidden && says() === `以后新建的栅栏用的是从“${name}”保存的外观和布局`, 'On another fence: ' + row.textContent);
+     // The fence they came from, changed since: what is kept does not follow it.
+     pickFence(doc, 'fence-a'); await settle();
+-    change(doc, 'fenceOpacity', 'clear'); await settle();
++    change(doc, 'fenceOpacity', '34'); await settle();
+     assert(!use.hidden && says().includes(name), 'Changed since: ' + row.textContent);
+     clear.click(); await settle();
+     assert(sent().length === 2 && sent()[1].id === null && clear.hidden && use.textContent === '用于新栅栏', '恢复默认: ' + JSON.stringify(sent()) + row.textContent);
+@@ -1493,7 +1499,7 @@ async function runTests() {
+     doc = await reset();
+     const sel = doc.querySelector('[data-bind=labelSize]'), card = sel.closest('.card');
+     assert([...sel.options].map(o => o.value + '=' + o.textContent).join() === 'small=小,normal=标准,large=大,extraLarge=特大', 'Options: ' + [...sel.options].map(o => o.value + '=' + o.textContent).join());
+-    assert(sel.value === 'normal' && card.previousElementSibling.querySelector('#fontFamily'), 'Default not shown, or not right under 字体: ' + sel.value);
++    assert(sel.value === 'normal' && card.closest('#page-general').querySelector('#fontFamily'), 'Default not shown, or not right under 字体: ' + sel.value);
+     sel.value = 'large'; sel.dispatchEvent(new frame.contentWindow.Event('change', { bubbles: true })); await settle();
+     const patch = frame.contentWindow.testMessages.filter(m => m.type === 'patchSettings').at(-1);
+     assert(patch && patch.settings.labelSize === 'large', 'Not posted: ' + JSON.stringify(patch && patch.settings.labelSize));
+@@ -2561,7 +2567,7 @@ async function runTests() {
+     assert(wd.contains(doc.getElementById('wdHotkey')) && !wd.classList.contains('child') && wd.querySelector('.t').textContent === '临时显示 Windows 桌面', 'The shortcut box is not in the 临时显示 Windows 桌面 card');
+     assert(doc.getElementById('wdHotkeyHelp').textContent.includes('隐藏所有栅栏'), 'The card does not say what it does: ' + doc.getElementById('wdHotkeyHelp').textContent);
+     const textColor = doc.querySelector('[data-bind=labelColor]').closest('.card');
+-    assert(textColor.querySelector('.t').textContent === '文字颜色' && textColor.querySelector('.s').textContent.includes('栅栏标题'), 'Text colour card not renamed');
++    assert(textColor.querySelector('.t').textContent === '图标名称颜色' && !doc.querySelector('[data-bind=titleTextColor]'), 'General only controls icon name colour');
+     const firstCard = doc.querySelector('#page-general .card');
+     assert(firstCard.querySelector('[data-bind=language]'), 'The language is not the first card');
+   });
+@@ -2738,12 +2744,12 @@ async function runTests() {
+     }
+     doc.querySelector('[data-page=fences]').click();
+     pickFence(doc, 'fence-b');
+-    assert(doc.querySelector('[data-fence=opacity]').value === 'transparent', 'Fully transparent preset not shown');
++    assert(doc.querySelector('[data-fence=opacityPercent]').value === '0', 'Fully transparent preset not shown');
+     pickFence(doc, 'fence-a');
+-    change(doc, 'fenceOpacity', 'transparent'); await settle();
++    change(doc, 'fenceOpacity', '0'); await settle();
+     const sent = frame.contentWindow.testMessages.filter(m => m.type === 'setFence').at(-1);
+-    assert(sent.id === 'fence-a' && sent.prop === 'opacity' && sent.value === 'transparent', 'Fully transparent not posted');
+-    assert(doc.querySelector('[data-fence=opacity]').value === 'transparent', 'Refreshed opacity not reflected');
++    assert(sent.id === 'fence-a' && sent.prop === 'opacityPercent' && sent.value === 0, 'Fully transparent not posted');
++    assert(doc.querySelector('[data-fence=opacityPercent]').value === '0', 'Refreshed opacity not reflected');
+   });
+   await test('Tab bar position is shown and posted', async () => {
+     doc.querySelector('[data-page=general]').click();
+@@ -3552,7 +3558,7 @@ async function runTests() {
+       const locale = language === 'system' ? 'en' : language;
+       assert(doc.documentElement.lang === locale, 'Wrong document language: ' + language);
+       assert(doc.querySelector('[data-page=general]').textContent.includes(win.PecoFenceI18n.text('常规')), 'Navigation was not translated: ' + language);
+-      const sizeTicks = [...doc.querySelectorAll('#page-fences .slider-ticks b')].slice(0, 4).map(b => b.textContent);
++      const sizeTicks = [...doc.getElementById('fenceIconSize').closest('.slider-track').querySelectorAll('.slider-ticks b')].slice(0, 4).map(b => b.textContent);
+       assert(sizeTicks.join() === ['小', '中', '较大', '大'].map(k => win.PecoFenceI18n.text('图标大小\x04' + k)).join() && !sizeTicks.join().includes('\x04'), 'Icon size ticks not translated: ' + language);
+       assert(doc.getElementById('nrName').value === 'My rule 中文 {0}' && doc.querySelector('#nrCats input').checked, 'Draft rule input lost: ' + language);
+       assert(current().fences[0].title === '名称' && current().rules.list[0].name === '保存快照' && current().snapshots[0].name === '桌面 {1}', 'User data changed: ' + language);
+@@ -5001,10 +5007,10 @@ async function runTests() {
+   // Six fences: Work with its tab Plans (the state lists the tab after another fence), Apps,
+   // Photos (tinted, title in the tint, locked), the note Todo and 「桌面」 arranged like the desktop.
+   const listFences = (w, more = 0) => {
+-    const base = { kind: 'virtual', host: null, iconSize: 48, spacing: 'normal', spacingPx: 0, labelLines: 2, layout: 'icons', iconAlign: 'left', sort: 'manual', sortOrder: 'ascending', foldersFirst: false, blendIcons: true, autoHeight: false, locked: false, excludeFromQuickHide: false, hideWhenEmpty: false, expandUpward: false, opacity: 'default', tint: null, tintTitleOnly: false, transparentOnHover: false, titleColor: 'theme', titleSize: 'normal', titleOnHover: 'default', textSize: 'normal', openFoldersInside: false, portal: null, virtualDesktops: [] };
++    const base = { kind: 'virtual', host: null, iconSize: 48, spacing: 'normal', spacingPx: 0, labelLines: 2, layout: 'icons', iconAlign: 'left', sort: 'manual', sortOrder: 'ascending', foldersFirst: false, blendIcons: true, autoHeight: false, locked: false, excludeFromQuickHide: false, hideWhenEmpty: false, expandUpward: false, opacity: 'default', opacityPercent: 63, tintSystemAccent: false, titleFamily: 'theme', titleBarColor: null, tint: null, tintTitleOnly: false, transparentOnHover: false, titleColor: 'theme', titleSize: 'normal', titleOnHover: 'default', textSize: 'normal', openFoldersInside: false, portal: null, virtualDesktops: [] };
+     const mk = (id, title, also = {}) => ({ ...base, id, title, hostId: id, ...also });
+     w.testState.fences = [
+-      mk('a', 'Work', { tabbed: true }), mk('c', 'Apps', { opacity: 'clear', iconSize: 32 }), mk('b', 'Plans', { host: 'Work', hostId: 'a', tabbed: true, layout: 'list' }),
++      mk('a', 'Work', { tabbed: true }), mk('c', 'Apps', { opacity: 'clear', opacityPercent: 34, iconSize: 32 }), mk('b', 'Plans', { host: 'Work', hostId: 'a', tabbed: true, layout: 'list' }),
+       mk('d', 'Photos', { tint: 'E74856', titleColor: 'tint', locked: true }), mk('n', 'Todo', { tool: { kind: 'note' } }),
+       mk('inbox', '桌面', { kind: 'inbox', desktopLayout: true }),
+       ...Array.from({ length: more }, (_, i) => mk('x' + i, 'Extra ' + (i + 1))),
+@@ -5030,7 +5036,7 @@ async function runTests() {
+     assert(pickedFences(doc).join() === 'a' && bar() === '', 'The page does not open on one fence: ' + pickedFences(doc).join());
+     assert(!doc.getElementById('fenceSel').offsetParent && doc.getElementById('fenceListFilter').hidden, 'The drop-down or the filter box shows beside a short list');
+     fenceRow(doc, 'c').click(); await settle();
+-    assert(pickedFences(doc).join() === 'c' && doc.getElementById('fenceTitle').value === 'Apps' && doc.getElementById('fenceOpacity').value === 'clear', 'A click did not show that fence');
++    assert(pickedFences(doc).join() === 'c' && doc.getElementById('fenceTitle').value === 'Apps' && doc.getElementById('fenceOpacity').value === '34', 'A click did not show that fence');
+     assert(doc.getElementById('fenceSel').value === 'c', 'The drop-down of a narrow window is not kept in step');
+     assert(lastRing().id === 'c' && lastRing().ids.join() === 'c' && lastRing().scope === 'one', 'Ring: ' + JSON.stringify(lastRing()));
+     // A tab alone: its own settings, the note about its window, the ring on the window.
+@@ -5053,7 +5059,7 @@ async function runTests() {
+     fenceRow(doc, 'c').click(); boxOf('d').click(); await settle();
+     assert(pickedFences(doc).join() === 'c,d' && bar() === '同时修改 2 个栅栏：Apps、Photos', 'Two picked: ' + pickedFences(doc).join() + ' | ' + bar());
+     assert(!rowShown('title') && !rowShown('autoHeight') && doc.getElementById('fenceLooksAll').classList.contains('scope-hidden') && doc.getElementById('fenceLayoutAll').classList.contains('scope-hidden'), 'A row of one fence shows while two are edited');
+-    assert(rowShown('opacity') && rowShown('iconSize') && rowShown('locked'), 'A row that the fences share is missing');
++    assert(rowShown('opacityPercent') && rowShown('iconSize') && rowShown('locked'), 'A row that the fences share is missing');
+     assert(lastRing().id === null && lastRing().ids.join() === 'c,d' && lastRing().scope === 'several', 'Ring: ' + JSON.stringify(lastRing()));
+     // The tab's box: its window, that is Work and Plans.
+     boxOf('b').click(); await settle();
+@@ -5082,7 +5088,7 @@ async function runTests() {
+     await openList();
+     fenceRow(doc, 'c').click(); boxOf('d').click(); await settle();
+     const opacity = doc.getElementById('fenceOpacity');
+-    assert(opacity.value === '__mixed' && opacity.selectedOptions[0].textContent === '不同设置' && opacity.selectedOptions[0].disabled, 'Opacity clear and default: ' + opacity.value);
++    assert(opacity.getAttribute('aria-valuetext') === '不同设置', 'Opacity clear and default: ' + opacity.value);
+     assert(doc.getElementById('fenceTitleSize').value === 'normal' && !rowNote('titleSize'), 'A shared value is not shown as it is');
+     assert(rowNote('iconSize') === '不同设置' && rowNote('tint') === '不同设置', 'Slider or swatches do not say 不同设置: ' + rowNote('iconSize') + ' | ' + rowNote('tint'));
+     assert([...doc.getElementById('fenceTintSwatches').children].filter(b => b.tabIndex === 0).length === 1, 'No swatch can take the keyboard while the tints differ');
+@@ -5099,7 +5105,7 @@ async function runTests() {
+     // Back to one fence: nothing of it is left on the rows.
+     fenceRow(doc, 'c').click(); await settle();
+     assert(!doc.querySelector('#fenceBody .fence-mixed-indicator, #fenceBody option[data-mixed], #fenceBody .toggle.mixed, #fenceBody .scope-hidden'), 'Something of the several fences stayed on the rows of one');
+-    assert(opacity.value === 'clear' && lock.getAttribute('role') === 'switch' && lock.getAttribute('aria-checked') === 'false' && doc.getElementById('fenceLabelLines').options[0].textContent === '不显示', 'One fence again: ' + opacity.value);
++    assert(opacity.value === '34' && lock.getAttribute('role') === 'switch' && lock.getAttribute('aria-checked') === 'false' && doc.getElementById('fenceLabelLines').options[0].textContent === '不显示', 'One fence again: ' + opacity.value);
+   });
+ 
+   await test('栅栏: 图标融入背景 of a fence is offered only while the setting is on, for one fence and for several, and 应用到所有栅栏 does not copy it (GitHub #222)', async () => {
+@@ -5132,18 +5138,18 @@ async function runTests() {
+   await test('栅栏: a change of several fences is one setFences with a change per fence, a window\'s option once per window, and 撤销 sets back what each had', async () => {
+     await openList();
+     fenceRow(doc, 'c').click(); boxOf('d').click(); boxOf('b').click(); await settle();
+-    change(doc, 'fenceOpacity', 'solid'); await settle();
++    change(doc, 'fenceOpacity', '100'); await settle();
+     let sent = lastBatch();
+-    assert(sent.what === 'batch' && JSON.stringify(sent.changes) === JSON.stringify(['a', 'c', 'd'].map(id => ({ id, prop: 'opacity', value: 'solid' }))), 'Opacity for Work with its tab, Apps and Photos: ' + JSON.stringify(sent));
++    assert(sent.what === 'batch' && JSON.stringify(sent.changes) === JSON.stringify(['a', 'c', 'd'].map(id => ({ id, prop: 'opacityPercent', value: 100 }))), 'Opacity for Work with its tab, Apps and Photos: ' + JSON.stringify(sent));
+     assert(['a', 'b', 'c', 'd'].every(id => fenceOf(id).opacity === 'solid') && fenceOf('n').opacity === 'default', 'The fences did not take it, or another one did');
+     assert(doc.getElementById('toastText').textContent === '已应用到 4 个栅栏' && !doc.getElementById('toastUndo').hidden, 'Notice: ' + doc.getElementById('toastText').textContent);
+     doc.getElementById('toastUndo').click(); await settle();
+     sent = lastBatch();
+-    assert(sent.what === 'batch_undo' && JSON.stringify(sent.changes) === JSON.stringify([{ id: 'a', prop: 'opacity', value: 'default' }, { id: 'c', prop: 'opacity', value: 'clear' }, { id: 'd', prop: 'opacity', value: 'default' }]), 'Undo: ' + JSON.stringify(sent));
++    assert(sent.what === 'batch_undo' && JSON.stringify(sent.changes) === JSON.stringify([{ id: 'a', prop: 'opacityPercent', value: 63 }, { id: 'c', prop: 'opacityPercent', value: 34 }, { id: 'd', prop: 'opacityPercent', value: 63 }]), 'Undo: ' + JSON.stringify(sent));
+     assert(fenceOf('c').opacity === 'clear' && fenceOf('a').opacity === 'default' && fenceOf('b').opacity === 'default', 'Undo did not set each fence back');
+     // Every edited fence gets the value, also one that has it already: the page's state can be
+     // a change behind the program's.
+-    change(doc, 'fenceOpacity', 'clear'); await settle();
++    change(doc, 'fenceOpacity', '34'); await settle();
+     assert(lastBatch().changes.map(c => c.id).join() === 'a,c,d' && doc.getElementById('toastText').textContent === '已应用到 4 个栅栏', 'Not every edited window was sent the value: ' + JSON.stringify(lastBatch().changes));
+     // A title colour of its own is not 撤销's to set back: only one that followed a cleared tint.
+     fenceOf('c').tint = '0078D4'; fenceOf('c').titleColor = '000000'; win().testRefresh(); await settle();
+@@ -5167,7 +5173,7 @@ async function runTests() {
+     assert(undone.filter(p => p === 'foldersFirst=false').length === 4 && undone.filter(p => p === 'sort=manual').length === 4 && undone.indexOf('sort=manual') > undone.lastIndexOf('foldersFirst=false'), 'Undo of 文件夹优先: ' + undone.join());
+     // A fence that became a tab of another window meanwhile: 撤销 leaves the window's option
+     // alone there, and gives the fence its own option back.
+-    change(doc, 'fenceOpacity', 'transparent'); await settle();
++    change(doc, 'fenceOpacity', '0'); await settle();
+     fenceOf('c').hostId = 'n'; fenceOf('c').host = 'Todo'; win().testRefresh(); await settle();
+     doc.getElementById('toastUndo').click(); await settle();
+     assert(lastBatch().what === 'batch_undo' && !lastBatch().changes.some(c => c.id === 'c') && lastBatch().changes.some(c => c.id === 'd'), 'Undo of a window\'s option after a merge: ' + JSON.stringify(lastBatch().changes));
+@@ -5204,8 +5210,8 @@ async function runTests() {
+     assert(lastBatch().what === 'batch_undo' && !fenceOf('c').hideWhenEmpty && fenceOf('c').locked, 'Undo set back more than the last change');
+     // 「桌面」 arranged like the desktop has no plate and no view, and has the switches.
+     fenceRow(doc, 'inbox').click(); boxOf('c').click(); await settle();
+-    assert(rowNote('opacity') === '' && rowShown('excludeFromQuickHide'), 'With the desktop-like 「桌面」: ' + rowNote('opacity'));
+-    change(doc, 'fenceOpacity', 'solid'); await settle();
++    assert(rowNote('opacityPercent') === '' && rowShown('excludeFromQuickHide'), 'With the desktop-like 「桌面」: ' + rowNote('opacityPercent'));
++    change(doc, 'fenceOpacity', '100'); await settle();
+     assert(lastBatch().changes.map(c => c.id).join() === 'c', 'The desktop-like 「桌面」 took a look: ' + JSON.stringify(lastBatch().changes));
+     doc.querySelector('[data-fence=excludeFromQuickHide]').click(); await settle();
+     assert(lastBatch().changes.map(c => c.id).sort().join() === 'c,inbox', '双击桌面隐藏时保留: ' + JSON.stringify(lastBatch().changes));
+@@ -5348,7 +5354,7 @@ async function runTests() {
+       const sel = doc.getElementById('fenceSel'), all = doc.getElementById('fenceAllBtn');
+       assert(!doc.getElementById('fenceList').offsetParent && sel.offsetParent && all.offsetParent, 'Narrow: the list shows, or the drop-down does not');
+       assert(sel.selectedOptions[0].textContent === '2 个栅栏' && sel.selectedOptions[0].disabled && bar() === '同时修改 2 个栅栏：Apps、Photos', 'Several picked, narrow: ' + sel.selectedOptions[0].textContent + ' | ' + bar());
+-      const card = cardOf('opacity'), body = doc.getElementById('fenceBody').getBoundingClientRect();
++      const card = cardOf('opacityPercent'), body = doc.getElementById('fenceBody').getBoundingClientRect();
+       assert(Math.abs(card.getBoundingClientRect().width - body.width) < 2 && body.width > 440, 'Narrow: the rows do not have the page\'s width: ' + Math.round(body.width));
+       change(doc, 'fenceSel', 'a'); await settle();
+       assert(sel.value === 'a' && bar() === '' && doc.getElementById('fenceTitle').value === 'Work' && sel.options.length === 6, 'The drop-down did not pick one fence: ' + sel.value);
+@@ -5373,7 +5379,7 @@ async function runTests() {
+       key(box, 'Enter', 13); await settle();
+     };
+     await find('不透明', '不透明度');
+-    assert(pickedFences(doc).join() === 'c,d' && cardOf('opacity').classList.contains('found'), 'A shared row ended the pick: ' + pickedFences(doc).join());
++    assert(pickedFences(doc).join() === 'c,d' && cardOf('opacityPercent').classList.contains('found'), 'A shared row ended the pick: ' + pickedFences(doc).join());
+     await find('栅栏名称', '栅栏名称');
+     assert(pickedFences(doc).join() === 'c' && rowShown('title') && cardOf('title').classList.contains('found') && doc.activeElement.id === 'fenceTitle', 'A row of one fence: picked ' + pickedFences(doc).join());
+     // Tool fences only have no row of 布局: 查找设置 does not offer one.
+@@ -5414,7 +5420,7 @@ async function runTests() {
+     await openList();
+     fenceRow(doc, 'c').click(); fenceRow(doc, 'all').click(); await settle();
+     // 排序方式: every fence that holds icons, 「桌面」 among them; the note is left out and the row says so.
+-    assert(rowNote('sort') === '只用于其中 5 个' && rowNote('opacity') === '', 'The counts with 「桌面」 and a note among all: ' + rowNote('sort') + ' | ' + rowNote('opacity'));
++    assert(rowNote('sort') === '只用于其中 5 个' && rowNote('opacityPercent') === '不同设置', 'The counts with 「桌面」 and a note among all: ' + rowNote('sort') + ' | ' + rowNote('opacityPercent'));
+     change(doc, 'fenceSort', 'name'); await settle();
+     assert(lastBatch().changes.map(c => c.id).join() === 'a,c,b,d,inbox' && fenceOf('inbox').sort === 'name' && doc.getElementById('toastText').textContent === '已应用到 5 个栅栏', '排序方式 for all fences: ' + JSON.stringify(lastBatch().changes));
+     doc.getElementById('toastUndo').click(); await settle();
+@@ -5427,7 +5433,7 @@ async function runTests() {
+     slide('fenceSpacing', '16'); release('fenceSpacing'); await settle();
+     assert(lastBatch().changes.some(c => c.id === 'inbox' && c.prop === 'spacingPx' && c.value === 16), '图标间距 for all fences: ' + JSON.stringify(lastBatch().changes));
+     // Its look and its view: not sent, and not counted.
+-    change(doc, 'fenceOpacity', 'solid'); await settle();
++    change(doc, 'fenceOpacity', '100'); await settle();
+     assert(!lastBatch().changes.some(c => c.id === 'inbox') && lastBatch().changes.length === 4, '不透明度 reached 「桌面」: ' + JSON.stringify(lastBatch().changes));
+     change(doc, 'fenceLayout', 'list'); await settle();
+     assert(!lastBatch().changes.some(c => c.id === 'inbox') && fenceOf('inbox').layout === 'icons', '视图 reached 「桌面」: ' + JSON.stringify(lastBatch().changes));
+@@ -5435,15 +5441,147 @@ async function runTests() {
+     assert(!lastBatch().changes.some(c => c.id === 'inbox'), '排序方向 reached 「桌面」: ' + JSON.stringify(lastBatch().changes));
+     // 「桌面」 and one fence by the check boxes: the same.
+     fenceRow(doc, 'inbox').click(); boxOf('d').click(); await settle();
+-    assert(rowShown('iconSize') && rowShown('sort') && rowNote('iconSize') === '' && rowShown('opacity'), 'Rows for 「桌面」 and one fence: ' + rowNote('iconSize'));
++    assert(rowShown('iconSize') && rowShown('sort') && rowNote('iconSize') === '' && rowShown('opacityPercent'), 'Rows for 「桌面」 and one fence: ' + rowNote('iconSize'));
+     slide('fenceIconSize', '32'); release('fenceIconSize'); await settle();
+     assert(lastBatch().changes.map(c => c.id + '=' + c.value).sort().join() === 'd=32,inbox=32', '图标大小 for 「桌面」 and one fence: ' + JSON.stringify(lastBatch().changes));
+     // 「桌面」 shown as an ordinary fence (像桌面一样排列 off) takes everything.
+     fenceOf('inbox').desktopLayout = false; win().testRefresh(); await settle();
+-    change(doc, 'fenceOpacity', 'clear'); await settle();
++    change(doc, 'fenceOpacity', '34'); await settle();
+     assert(lastBatch().changes.map(c => c.id).sort().join() === 'd,inbox', '不透明度 for 「桌面」 shown as an ordinary fence: ' + JSON.stringify(lastBatch().changes));
+   });
+ 
++  await test('WinRust enhanced fence controls: independent count, continuous opacity, accent, font and custom colors', async () => {
++    doc = await reset();
++    doc.querySelector('[data-page=general]').click();
++    const count = doc.querySelector('[data-bind="rollUp.hideRolledCount"]');
++    const oldChevron = !!current().settings.rollUp.hideCountAndChevron;
++    count.click(); await settle();
++    assert(current().settings.rollUp.hideRolledCount === true && !!current().settings.rollUp.hideCountAndChevron === oldChevron, 'Count switched independently');
++    doc.querySelector('[data-page=fences]').click();
++    pickFence(doc, 'fence-a'); await settle();
++    const opacity = doc.getElementById('fenceOpacity');
++    assert(opacity.type === 'range' && opacity.min === '0' && opacity.max === '100', 'Opacity range');
++    change(doc, 'fenceOpacity', '42'); await settle();
++    assert(current().fences.find(f => f.id === 'fence-a').opacityPercent === 42 && opacity.value === '42', 'Arbitrary percentage persisted');
++    doc.querySelector('[data-fence="tintSystemAccent"]').click(); await settle();
++    assert(current().fences.find(f => f.id === 'fence-a').tintSystemAccent === true, 'System accent switch posted');
++    change(doc, 'fenceTitleFamily', 'microsoftYahei'); await settle();
++    assert(current().fences.find(f => f.id === 'fence-a').titleFamily === 'microsoftYahei', 'Title family posted');
++    change(doc, 'fenceTitleCustomColor', '#123456'); await settle();
++    change(doc, 'fenceTitleBarColor', '#abcdef'); await settle();
++    const fence = current().fences.find(f => f.id === 'fence-a');
++    assert(fence.titleColor === '123456' && fence.titleBarColor === 'ABCDEF', 'Separate title and bar colors');
++    doc.getElementById('fenceTitleBarReset').click(); await settle();
++    assert(fence.titleBarColor === null, 'Title bar reset');
++  });
++
++  await test('Unified title color row: presets and custom RGB share one persisted setting', async () => {
++    doc = await reset();
++    doc.querySelector('[data-page=fences]').click();
++    pickFence(doc, 'portal'); await settle();
++    const select = doc.getElementById('fenceTitleColor'), picker = doc.getElementById('fenceTitleCustomColor');
++    const fence = id => current().fences.find(f => f.id === id);
++    assert(select.closest('.card') === picker.closest('.card'), 'Preset and custom picker must share one row');
++    assert(select.value === 'ABCDEF' && picker.value === '#abcdef' && !select.querySelector('[value=tint]').disabled, 'Saved color is reflected in both controls');
++    change(doc, 'fenceTitleColor', 'black'); await settle();
++    assert(fence('portal').titleColor === 'black' && picker.value === '#000000', 'Black preset persisted and reflected');
++    change(doc, 'fenceTitleColor', 'white'); await settle();
++    assert(fence('portal').titleColor === 'white' && picker.value === '#ffffff', 'White preset persisted and reflected');
++    change(doc, 'fenceTitleColor', 'tint'); await settle();
++    assert(fence('portal').titleColor === 'tint' && picker.value === '#123456', 'Tint preset shows actual fence tint');
++    const oldBar = fence('portal').titleBarColor;
++    change(doc, 'fenceTitleCustomColor', '#2468ac'); await settle();
++    assert(fence('portal').titleColor === '2468AC' && select.value === '2468AC' && picker.value === '#2468ac', 'Custom color persisted, selected and reflected');
++    assert(fence('portal').titleBarColor === oldBar, 'Title color does not modify header background');
++    assert([...select.options].filter(o => o.dataset.custom).length === 1, 'Only current custom option is retained');
++    pickFence(doc, 'fence-a'); await settle(); pickFence(doc, 'portal'); await settle();
++    assert(select.value === '2468AC' && picker.value === '#2468ac', 'Both controls restore the saved custom color after switching fences');
++    change(doc, 'fenceTitleColor', 'theme'); await settle();
++    assert(fence('portal').titleColor === 'theme' && select.value === 'theme' && !select.querySelector('[data-custom]'), 'Theme reset works after a custom color');
++    doc.getElementById('fenceAllBtn').click(); await settle();
++    const messages = frame.contentWindow.testMessages;
++    const before = messages.length;
++    change(doc, 'fenceTitleCustomColor', '#ca5317'); await settle();
++    const sent = messages.slice(before).filter(m => m.type === 'setFence' || m.type === 'setFences');
++    assert(sent.length === 1 && sent[0].type === 'setFences' && sent[0].changes.length > 1, 'Combined custom color picker follows multi-fence mode rather than editing only one');
++    assert(sent[0].changes.every(c => c.prop === 'titleColor' && c.value === 'CA5317' && fence(c.id).titleColor === 'CA5317'), 'Custom RGB persisted to every selected eligible fence');
++  });
++
++  await test('Collapsed title darken switch and strength persist independently', async () => {
++    doc = await reset();
++    doc.querySelector('[data-page=fences]').click();
++    pickFence(doc, 'fence-a'); await settle();
++    const toggle = doc.querySelector('[data-fence="darkenRolledTitle"]');
++    const level = doc.getElementById('fenceRolledTitleDarkness');
++    const fence = id => current().fences.find(f => f.id === id);
++    assert(toggle.getAttribute('aria-checked') === 'true', 'Legacy defaults to enabled');
++    assert(level.min === '0' && level.max === '100' && level.value === '30', 'Default strength 30 percent');
++    change(doc, 'fenceRolledTitleDarkness', '76'); await settle();
++    assert(fence('fence-a').rolledTitleDarkness === 76 && level.value === '76', 'Arbitrary strength applied');
++    toggle.click(); await settle();
++    assert(fence('fence-a').darkenRolledTitle === false && fence('fence-a').rolledTitleDarkness === 76, 'Off remembers strength');
++    pickFence(doc, 'portal'); await settle();
++    assert(toggle.getAttribute('aria-checked') === 'true' && level.value === '30', 'Per fence defaults independent');
++    pickFence(doc, 'fence-a'); await settle();
++    assert(toggle.getAttribute('aria-checked') === 'false' && level.value === '76', 'Selection restores settings');
++    toggle.click(); await settle();
++    assert(fence('fence-a').darkenRolledTitle === true && level.value === '76', 'Re-enable keeps strength');
++    const prior = fence('fence-a').opacityPercent;
++    change(doc, 'fenceRolledTitleDarkness', '0'); await settle();
++    assert(fence('fence-a').rolledTitleDarkness === 0 && fence('fence-a').opacityPercent === prior, 'Zero does not modify body opacity');
++    change(doc, 'fenceRolledTitleDarkness', '100'); await settle();
++    assert(fence('fence-a').rolledTitleDarkness === 100, 'Full strength supported');
++  });
++
++  await test('Single-source title typography and title-only apply-all', async () => {
++    doc = await reset();
++    doc.querySelector('[data-page=general]').click();
++    assert(doc.getElementById('fontFamily') && !doc.getElementById('titleFontFamily') && !doc.querySelector('[data-bind=titleTextColor]'), 'Only icon typography in General');
++    change(doc, 'fontFamily', 'Arial'); await settle();
++    const labelColor = doc.querySelector('[data-bind=labelColor]');
++    labelColor.value = 'white'; labelColor.dispatchEvent(new frame.contentWindow.Event('change', {bubbles:true})); await settle();
++    doc.querySelector('[data-page=fences]').click();
++    pickFence(doc, 'fence-a'); await settle();
++    change(doc, 'fenceTitleFamily', 'microsoftYahei'); await settle();
++    change(doc, 'fenceTitleCustomColor', '#123456'); await settle();
++    change(doc, 'fenceTitleBarColor', '#abcdef'); await settle();
++    change(doc, 'fenceTitleSize', 'large'); await settle();
++    assert(current().settings.font === 'Arial' && current().settings.labelColor === 'white', 'Per-fence title changes leave icon settings alone');
++    doc.getElementById('fenceTitleAllBtn').click(); await settle();
++    const batch = frame.contentWindow.testMessages.filter(m => m.type === 'setFences').at(-1);
++    assert(batch?.changes.length > 0 && batch.changes.every(c => ['titleColor', 'titleSize', 'titleFamily', 'titleBarColor', 'darkenRolledTitle', 'rolledTitleDarkness'].includes(c.prop)), 'Title-only apply-all excludes tint, opacity and icon settings');
++  });
++
++
++  await test('WinRust title picker lists installed Windows font families', async () => {
++    doc = await reset();
++    doc.querySelector('[data-page=fences]').click();
++    pickFence(doc, 'fence-a'); await settle();
++    const sel = doc.getElementById('fenceTitleFamily');
++    assert([...sel.options].some(o => o.value === 'font:Malgun Gothic' && o.textContent === 'Malgun Gothic'), 'Installed fonts beyond presets are available');
++    assert([...sel.options].some(o => o.value === 'microsoftYahei'), 'Legacy selected fonts preserved');
++    change(doc, 'fenceTitleFamily', 'font:Malgun Gothic'); await settle();
++    let fence = current().fences.find(f => f.id === 'fence-a');
++    assert(fence.titleFamily === 'font:Malgun Gothic' && sel.value === fence.titleFamily, 'Custom title font persisted and reflected');
++    pickFence(doc, 'portal'); await settle(); pickFence(doc, 'fence-a'); await settle();
++    assert(sel.value === 'font:Malgun Gothic', 'Font stays selected after switching fences');
++  });
++
++  await test('Top dock switch reflects current state and can undock', async () => {
++    doc = await reset();
++    doc.querySelector('[data-page=fences]').click();
++    pickFence(doc, 'fence-a'); await settle();
++    const toggle = doc.getElementById('fenceDock');
++    assert(toggle.getAttribute('role') === 'switch' && toggle.getAttribute('aria-checked') === 'false', 'Off state shown');
++    toggle.click(); await settle();
++    assert(toggle.getAttribute('aria-checked') === 'true' && current().fences.find(f => f.id === 'fence-a').dockTop === true, 'On state and command');
++    toggle.click(); await settle();
++    assert(toggle.getAttribute('aria-checked') === 'false' && current().fences.find(f => f.id === 'fence-a').dockTop === false, 'Off action and state');
++    current().fences.find(f => f.id === 'fence-a').dockTop = true;
++    frame.contentWindow.testRefresh(); await settle();
++    assert(toggle.getAttribute('aria-checked') === 'true', 'External geometry updates reflect on switch');
++  });
++
+   document.getElementById('summary').textContent = `${passed} passed; ${failed} failed`;
+   document.title = failed ? 'FAIL — settings UI regressions' : 'PASS — settings UI regressions';
+   window.testResults = { passed, failed };
+diff --git a/ui/settings.html b/ui/settings.html
+index 4406192..5ba85b4 100644
+--- a/ui/settings.html
++++ b/ui/settings.html
+@@ -1,4 +1,5 @@
+ <!doctype html>
++<!-- Modified for the unofficial PecoFence-WinRust compatibility edition (2026-12-30). -->
+ <html lang="zh-CN">
+ <head>
+ <meta charset="utf-8">
+@@ -180,6 +181,10 @@
+   /* A title that wraps does not leave one character or a short word alone on its last line. */
+   .card .t { text-wrap: pretty; }
+   .card .actions { display: flex; flex-wrap: wrap; align-items: center; justify-content: flex-end; gap: 8px; max-width: 100%; }
++  .card .title-color-controls { flex-wrap: nowrap; }
++  .title-color-controls select { min-width: 124px; }
++  .title-color-controls input[type=color] { width: 36px; height: 32px; flex: none; padding: 3px; border: 1px solid var(--control-stroke); border-radius: var(--r-control); background: var(--control); cursor: pointer; }
++
+   /* Controls that wrap under a long description stay on the right, as in Windows Settings. */
+   .card:not(.stack) > :not(.l):not(.s) { margin-left: auto; }
+   /* A row that a master switch greys out changes with that switch, not ahead of it. */
+@@ -377,18 +382,24 @@
+   .tile .cap::before { content: ""; width: 16px; height: 16px; flex: none; border-radius: 50%; border: 1px solid var(--control-strong); background: var(--control-alt); transition: border-width var(--faster) linear; }
+   .tile:has(input:checked) .cap::before { border: 5px solid var(--accent); background: var(--on-accent); }
+   .shot { position: relative; height: 112px; border-radius: 4px; overflow: hidden; display: grid; place-items: center;
+-    background: repeating-linear-gradient(0deg, transparent 0 23px, #ffffff0d 23px 24px), repeating-linear-gradient(90deg, transparent 0 23px, #ffffff0d 23px 24px), var(--wall); }
++    --preview-wall: radial-gradient(ellipse at 9% 12%, #62e5d0 0%, #58b5c6 15%, transparent 42%), radial-gradient(ellipse at 96% 82%, #ffb575 0%, #e985bb 30%, transparent 62%), linear-gradient(145deg, #668bd8 0%, #7479c0 44%, #ab94e7 68%, #486fa7 100%);
++    background: var(--preview-wall); }
++  .shot::before { content: ""; position: absolute; inset: 0; pointer-events: none;
++    background: repeating-linear-gradient(145deg, transparent 0 19px, #ffffff25 19px 20px, transparent 20px 34px); }
+   .mini-fence { position: relative; width: 84%; max-width: 230px; overflow: hidden; display: flex; flex-direction: column; }
+   .tile-fluent .mini-fence { border-radius: 8px; background: var(--mini-panel); backdrop-filter: blur(14px) saturate(120%); border: 1px solid var(--mini-stroke); box-shadow: 0 8px 16px #0000003d; }
+   .own-corners .tile .mini-fence { border-radius: var(--corners) !important; }
+-  .tile-glass .mini-fence { border-radius: 16px; box-shadow: 0 12px 22px -8px #15162250, 0 3px 6px -2px #15162224; }
++  .tile-glass .mini-fence { border-radius: 16px; box-shadow: 0 12px 22px -8px #15162270, 0 3px 6px -2px #15162238; }
++  .tile-glass:not(.tile-ready) .mini-fence { background: #ffffff0d; }
+   .tile-glass .mini-fence::before { content: ""; position: absolute; inset: 0; border-radius: inherit; pointer-events: none; z-index: 2;
+-    padding: 1px; background: linear-gradient(145deg, #fffffff5, #ffffff25 36%, #53566338 58%, #ffffffcc 88%);
++    padding: 1.5px; background: linear-gradient(145deg, #fff, #ffffff8c 23%, #ffffff25 40%, #19244555 58%, #ffffff80 78%, #fff);
+     mask: linear-gradient(#fff 0 0) content-box, linear-gradient(#fff 0 0); mask-composite: exclude; }
+   .tile-glass .mini-fence::after { content: ""; position: absolute; inset: 1px; border-radius: inherit; pointer-events: none; z-index: 2;
+-    background: radial-gradient(ellipse at var(--glass-light-x, 25%) 0, #ffffff10, transparent 55%);
+-    box-shadow: inset 1px 2px 3px #ffffff50, inset -1px -2px 4px #383a471c, inset 0 -1px 1px #ffffff70; }
+-  .preview-glass { position: absolute; inset: -20px; background: var(--glass-panel); backdrop-filter: blur(.65px) saturate(110%); pointer-events: none; }
++    background: radial-gradient(ellipse at var(--glass-light-x, 25%) 0, #ffffff38, transparent 48%), linear-gradient(167deg, #ffffff12, transparent 35%, transparent 75%, #ffffff1f);
++    box-shadow: inset 1px 2px 4px #ffffff8c, inset -2px -2px 5px #27364a42, inset 0 -1px 1px #ffffffac; }
++  .preview-glass { position: absolute; inset: -20px; background-color: var(--glass-panel);
++    background-image: repeating-linear-gradient(145deg, transparent 0 19px, #ffffff25 19px 20px, transparent 20px 34px), var(--preview-wall);
++    background-repeat: no-repeat; pointer-events: none; }
+   .preview-title { position: relative; z-index: 1; padding: 7px 12px 0; font-size: 12px; line-height: 16px; font-weight: 600; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; text-align: var(--preview-title-align, left); }
+   .tile-glass .preview-title { text-shadow: var(--glass-label-shadow); }
+   .mini-items { position: relative; z-index: 1; display: flex; align-items: center; gap: 8px; padding: 8px 10px 10px; min-height: 52px; }
+@@ -900,11 +911,11 @@
+         <select data-bind="menuColor"><option value="followMode">跟随颜色模式</option><option value="light">浅色</option><option value="dark">深色</option></select></div>
+       <div class="card" id="menuStyleCard"><div class="l"><span class="ic">&#xE8FD;</span><div><div class="t">菜单样式</div><div class="s">右键菜单和托盘菜单的样式。“紧凑”是 Windows 的经典样子；“Windows 11”的行更高，高亮带圆角，图标菜单里的剪切、复制、重命名和删除是一排按钮</div></div></div>
+         <select data-bind="menuStyle"><option value="compact">紧凑</option><option value="windows11">Windows 11</option></select></div>
+-      <div class="card"><div class="l"><span class="ic">&#xE8D3;</span><div><div class="t">文字颜色</div><div class="s">图标名称，以及标题颜色为“跟随主题”的栅栏标题和标签页。自动：看得见壁纸时，图标的名称用白字，和 Windows 桌面图标一样；列表、详细信息和有底色的栅栏按背后的明暗选深色或浅色</div></div></div>
++      <div class="card"><div class="l"><span class="ic">&#xE8D3;</span><div><div class="t">图标名称颜色</div><div class="s">仅影响栅栏内的文件、软件、文件夹名称。栅栏标题颜色在栅栏设置中调整。</div></div></div>
+         <select data-bind="labelColor"><option value="auto">自动</option><option value="white">白色</option><option value="black">黑色</option></select></div>
+       <div class="card"><div class="l"><span class="ic">&#xE8E4;</span><div><div class="t">标题对齐</div></div></div>
+         <select data-bind="titleAlign"><option value="left">左对齐</option><option value="center">居中</option><option value="right">右对齐</option></select></div>
+-      <div class="card"><div class="l"><span class="ic">&#xE8E9;</span><div><div class="t" id="fontTitle">字体</div><div class="s">栅栏标题、标签页和图标名称。默认：用主题文件里的字体，没有就跟随 Windows</div></div></div>
++      <div class="card"><div class="l"><span class="ic">&#xE8E9;</span><div><div class="t" id="fontTitle">图标名称字体</div><div class="s">只影响文件、软件和文件夹名称，不影响栅栏标题。</div></div></div>
+         <select id="fontFamily" aria-labelledby="fontTitle"></select></div>
+       <div class="card"><div class="l"><span class="ic">&#xE8C1;</span><div><div class="t">图标名称字号</div><div class="s">所有栅栏里图标名称的大小，列表和详细信息里的文字也一起变。“标准”和 Windows 桌面上的图标名称一样大</div></div></div>
+         <select data-bind="labelSize"><option value="small">小</option><option value="normal">标准</option><option value="large">大</option><option value="extraLarge">特大</option></select></div>
+@@ -973,6 +984,7 @@
+       <h3>标题栏与标签页</h3>
+       <div class="card"><div class="l"><span class="ic">&#xE737;</span><div><div class="t">鼠标悬停时才显示标题栏</div><div class="s">平时只显示图标，让桌面更清爽；每个栅栏可在“栅栏”页单独设置</div></div></div><div class="toggle" role="switch" tabindex="0" data-bind="rollUp.titleOnHover"></div></div>
+       <div class="card"><div class="l"><span class="ic">&#xE70E;</span><div><div class="t">隐藏标题栏右侧的项目数和折叠箭头</div><div class="s">标题栏只显示名称；双击标题或用右键菜单收起和展开</div></div></div><div class="toggle" role="switch" tabindex="0" data-bind="rollUp.hideCountAndChevron"></div></div>
++      <div class="card"><div class="l"><span class="ic">&#xE70E;</span><div><div class="t">隐藏收起时的项目数量</div><div class="s">仅隐藏项目数量，保留展开和收起箭头。</div></div></div><div class="toggle" role="switch" tabindex="0" data-bind="rollUp.hideRolledCount"></div></div>
+       <div class="card"><div class="l"><span class="ic">&#xE90C;</span><div><div class="t">标签栏位置</div><div class="s">有多个标签页时，标签排在标题栏里，或在栅栏左侧排成一列</div></div></div>
+         <select data-bind="tabBar"><option value="top">顶部</option><option value="left">左侧</option></select></div>
+       <div class="card"><div class="l"><span class="ic">&#xE7C3;</span><div><div class="t">鼠标悬停时切换标签页</div><div class="s">鼠标在标签页上停留片刻就切换过去，不用点击；切换过一次后，再移到别的标签页上会马上切换</div></div></div><div class="toggle" role="switch" tabindex="0" data-bind="rollUp.switchTabOnHover"></div></div>
+@@ -1038,23 +1050,32 @@
+       </div>
+       <h3>外观</h3>
+       <div class="card"><div class="l"><span class="ic">&#xE744;</span><div><div class="t">不透明度</div><div class="s">全透明：平时不显示玻璃，鼠标悬停时显示；收起后只留标题，鼠标移上去才显示玻璃。更透明：底色更淡。更厚实：多一层底色</div></div></div>
+-        <select id="fenceOpacity" data-fence="opacity"><option value="transparent">全透明</option><option value="clear">更透明</option><option value="default">默认</option><option value="solid">更厚实</option></select></div>
++        <div class="slider"><input type="range" id="fenceOpacity" data-fence="opacityPercent"></div></div>
+       <div class="card" id="fenceTransparentOnHover" hidden><div class="l"><span class="ic">&#xE962;</span><div><div class="t">鼠标移入时保持透明</div><div class="s">鼠标移到栅栏上时，玻璃和隐藏着的标题栏都不出现。按住标题栏原来的位置仍可拖动栅栏，拖动边缘仍可调整大小</div></div></div><div class="toggle" role="switch" tabindex="0" data-fence="transparentOnHover"></div></div>
+       <div class="card"><div class="l"><span class="ic">&#xE790;</span><div><div class="t">色调</div><div class="s">给玻璃染上一层颜色，标签页的色条随之变化</div></div></div>
+         <div class="swatches" id="fenceTintSwatches" role="radiogroup"></div>
+         <select id="fenceTint" data-fence="tint" hidden><option value="">无</option></select></div>
++      <div class="card"><div class="l"><span class="ic">&#xE790;</span><div><div class="t">跟随 Windows 主题色</div><div class="s">自动使用系统当前的强调色，主题色变化时同步。</div></div></div><div class="toggle" role="switch" tabindex="0" data-fence="tintSystemAccent"></div></div>
+       <div class="card" id="fenceTintTitleOnly"><div class="l"><span class="ic">&#xE737;</span><div><div class="t">只给标题栏上色</div><div class="s">关闭后，整个栅栏都会染上色调</div></div></div><div class="toggle" role="switch" tabindex="0" data-fence="tintTitleOnly"></div></div>
+       <div class="card" id="fenceTabColor"><div class="l"><span class="ic">&#xE7C3;</span><div><div class="t">标签页颜色</div><div class="s">标签页文字下方那条色条的颜色，方便区分同一个栅栏里的标签页</div></div></div>
+         <div class="swatches" id="fenceTabColorSwatches" role="radiogroup"></div>
+         <select id="fenceTabColorSel" data-fence="tabColor" hidden><option value="">跟随色调</option></select></div>
+       <div class="card"><div class="l"><span class="ic">&#xE8D2;</span><div><div class="t">标题颜色</div><div class="s keep">要跟随色调，请先选一种色调</div></div></div>
+-        <select id="fenceTitleColor" data-fence="titleColor"><option value="theme">跟随主题</option><option value="tint">跟随色调</option><option value="white">白色</option><option value="black">黑色</option></select></div>
++        <div class="actions title-color-controls"><select id="fenceTitleColor" data-fence="titleColor"><option value="theme">跟随主题</option><option value="tint">跟随色调</option><option value="white">白色</option><option value="black">黑色</option></select>
++        <input type="color" id="fenceTitleCustomColor" aria-label="标题文字颜色" title="自定义颜色" value="#FFFFFF"></div></div>
+       <div class="card"><div class="l"><span class="ic">&#xE8E9;</span><div><div class="t">标题字号</div><div class="s">栅栏标题和标签页文字的大小</div></div></div>
+         <select id="fenceTitleSize" data-fence="titleSize"><option value="small">小</option><option value="normal">标准</option><option value="large">大</option><option value="extraLarge">特大</option></select></div>
++      <div class="card"><div class="l"><span class="ic">&#xE8D2;</span><div><div class="t">标题字体</div><div class="s">标题与标签页字体</div></div></div>
++        <select id="fenceTitleFamily" data-fence="titleFamily"><option value="theme">跟随主题</option><option value="segoeUi">Segoe UI</option><option value="microsoftYahei">Microsoft YaHei UI</option><option value="microsoftJhenghei">Microsoft JhengHei UI</option><option value="yuGothicUi">Yu Gothic UI</option><option value="meiryo">Meiryo UI</option><option value="arial">Arial</option><option value="consolas">Consolas</option><option value="timesNewRoman">Times New Roman</option></select></div>
++      <div class="card"><div class="l"><span class="ic">&#xE790;</span><div><div class="t">标题栏背景颜色</div><div class="s">独立于围栏色调</div></div></div>
++        <div class="actions"><input type="color" id="fenceTitleBarColor" aria-label="标题栏背景颜色" value="#808080"><button id="fenceTitleBarReset">跟随主题</button></div></div>
++      <div class="card"><div class="l"><span class="ic">&#xE793;</span><div><div class="t">收起时标题栏变暗</div><div class="s">展开栅栏后恢复原来的标题样式</div></div></div><div class="toggle" role="switch" tabindex="0" data-fence="darkenRolledTitle"></div></div>
++      <div class="card"><div class="l"><span class="ic">&#xE9E9;</span><div><div class="t">变暗强度</div><div class="s">0% 不变暗，100% 为黑色。关闭开关后仍会保留此设置</div></div></div><div class="slider"><input type="range" id="fenceRolledTitleDarkness" data-fence="rolledTitleDarkness"></div></div>
+       <div class="card" id="fenceTextSize"><div class="l"><span class="ic">&#xE70B;</span><div><div class="t">文字大小</div><div class="s">栅栏里文字的大小</div></div></div>
+         <select id="fenceTextSizeSel" data-fence="textSize"><option value="small">小</option><option value="normal">标准</option><option value="large">大</option><option value="extraLarge">特大</option></select></div>
+       <div class="card"><div class="l"><span class="ic">&#xE737;</span><div><div class="t">显示标题栏</div><div class="s">鼠标悬停时显示：平时隐藏标题栏，鼠标移到栅栏上才出现。不显示：栅栏没有标题栏，按住上边缘可以拖动栅栏；标签页排在顶部时，鼠标移上去仍会出现</div></div></div>
+         <select id="fenceTitleOnHover" data-fence="titleOnHover"><option value="default">跟随常规设置</option><option value="always">始终显示</option><option value="hover">鼠标悬停时显示</option><option value="never">不显示</option></select></div>
++      <div class="card" id="fenceTitleAll"><div class="l"><span class="ic">&#xE8C8;</span><div><div class="t">所有栅栏使用相同的标题样式</div><div class="s">只同步标题字体、字号、文字颜色和标题栏背景，保留其他外观。</div></div></div><button id="fenceTitleAllBtn">应用标题到所有栅栏</button></div>
+       <div class="card" id="fenceLooksAll"><div class="l"><span class="ic">&#xE8C8;</span><div><div class="t">所有栅栏用同样的外观</div><div class="s">把上面的不透明度、色调、标题颜色、标题字号和标题栏设置用到其他栅栏</div></div></div><button id="fenceLooksAllBtn">应用到所有栅栏</button></div>
+       <div id="fenceLayoutGroup">
+       <h3>布局</h3>
+@@ -1088,7 +1109,7 @@
+       <div class="card" id="fenceHideEmpty"><div class="l"><span class="ic" data-alt="&#xE7B3;">&#xED1A;</span><div><div class="t">为空时自动隐藏</div><div class="s">里面没有图标时就不显示；桌面上一出现新图标，它会自己回来</div></div></div><div class="toggle" role="switch" tabindex="0" data-fence="hideWhenEmpty"></div></div>
+       <div class="card" id="fenceDesktopLayout"><div class="l"><span class="ic">&#xE80A;</span><div><div class="t">像桌面一样排列</div><div class="s">图标像 Windows 桌面上一样从屏幕左上角一列一列往下排，绕开其他栅栏。关闭后“桌面”变回普通栅栏，可以移动和调整大小</div></div></div><div class="toggle" role="switch" tabindex="0" data-fence="desktopLayout"></div></div>
+       <div class="card" id="fenceFreePlacement"><div class="l"><span class="ic" data-alt="&#xE759;">&#xE7C2;</span><div><div class="t">自由摆放</div><div class="s">图标拖到桌面上哪里，就停在哪个格子里，像 Windows 桌面关闭“自动排列图标”时一样。关闭后图标按顺序排列</div></div></div><div class="toggle" role="switch" tabindex="0" data-fence="freePlacement"></div></div>
+-      <div class="card"><div class="l"><span class="ic">&#xE74A;</span><div><div class="t">停靠到屏幕顶部</div><div class="s">贴到屏幕顶边并收起，鼠标悬停时展开，像一个下拉抽屉</div></div></div><button id="fenceDock">停靠</button></div>
++      <div class="card"><div class="l"><span class="ic">&#xE74A;</span><div><div class="t">停靠到屏幕顶部</div><div class="s">贴到屏幕顶边并收起，鼠标悬停时展开，像一个下拉抽屉</div></div></div><div class="toggle" role="switch" tabindex="0" id="fenceDock" data-fence="dockTop" aria-label="停靠到屏幕顶部"></div></div>
+       <div class="card" id="fenceDockSide"><div class="l"><span class="ic">&#xE90C;</span><div><div class="t">停靠到屏幕两侧</div><div class="s">收起时在屏幕边缘露出写着名称的细条，鼠标停在上面或点一下，栅栏就在旁边展开。把展开的栅栏拖离边缘，就不再停靠</div><button type="button" class="link" id="dockTimesLink">调整快慢</button></div></div>
+         <select id="fenceDockSideSel" data-fence="dock"><option value="none">不停靠</option><option value="left">左侧</option><option value="right">右侧</option></select></div>
+       <div class="card" id="fenceRaiseOnHover"><div class="l"><span class="ic">&#xE74A;</span><div><div class="t">悬停展开时显示在窗口前面</div><div class="s">收起的栅栏被鼠标悬停展开时，临时显示在普通窗口前面，鼠标移开后回到窗口下面；键盘焦点留在原窗口。停靠到屏幕两侧时默认打开：别的窗口盖住细条，鼠标停在屏幕边缘也能展开</div></div></div><div class="toggle" role="switch" tabindex="0" data-fence="raiseOnHover"></div></div>
+@@ -1293,7 +1314,7 @@
+   // gesture, nor for half a second after one when the host repeats a value the gesture sent.
+   // set(value, true) switches subject (another fence) and drops a gesture. A gesture that already
+   // sent values first gets its onChange, which still belongs to the old subject.
+-  function slider(input, { min, max, step = 1, ticks = [], snap = 0, liveMs = 0, value = String, name = () => '', tick = name }) {
++  function slider(input, { min, max, step = 1, ticks = [], snap = 0, liveMs = 0, value = String, name = () => '', tick = name, unit = "px" }) {
+     const track = document.createElement('div'), marks = document.createElement('div'), bubble = document.createElement('span');
+     track.className = 'slider-track'; marks.className = 'slider-ticks'; bubble.className = 'slider-bubble';
+     bubble.setAttribute('aria-hidden', 'true');
+@@ -1336,7 +1357,7 @@
+       input.value = v;
+       input.style.setProperty('--fill', at(v));
+       bubble.style.left = at(v);
+-      const px = tf("{0} px", value(v)), preset = name(v);
++      const px = unit === "percent" ? value(v) : tf("{0} px", value(v)), preset = name(v);
+       const b = document.createElement('b'), small = document.createElement('small');
+       b.textContent = px; small.textContent = preset;
+       bubble.replaceChildren(b, ...(preset ? [small] : []));
+@@ -1436,7 +1457,9 @@
+   });
+   // 「自定义」 was picked in this window: it stays while the slider passes the size of a named one.
+   let ownCorners = false;
+-  const fenceSliders = new Map([fenceIconSize, fenceSpacing].map(s => [s.input, s]));
++  const fenceOpacity = slider(document.getElementById("fenceOpacity"), { min: 0, max: 100, step: 1, ticks: [0, 25, 50, 75, 100], liveMs: 100, value: v => v + "%", tick: v => v + "%", unit: "percent" });
++  const fenceRolledTitleDarkness = slider(document.getElementById("fenceRolledTitleDarkness"), { min: 0, max: 100, step: 1, ticks: [0, 25, 50, 75, 100], liveMs: 100, value: v => v + "%", tick: v => v + "%", unit: "percent" });
++  const fenceSliders = new Map([fenceIconSize, fenceSpacing, fenceOpacity, fenceRolledTitleDarkness].map(s => [s.input, s]));
+   // Preview icon edge (px) for an icon size: the four menu sizes map to 21 / 26 / 31 / 36, and
+   // other sizes interpolate between their neighbours.
+   const PREVIEW_ICON = [[24, 18], [32, 21], [48, 26], [64, 31], [96, 36], [128, 40]];
+@@ -1583,8 +1606,31 @@
+ 
+   // 字体 (feedback #208): 默认, then the installed families the host lists, each in its own face;
+   // a chosen family that is gone stays listed. Rebuilt only when the list changed.
++  // Keep the old preset keys for saved layouts, then offer every outline font Windows
++  // reports to the same settings host as the icon-name font picker.
++  function populateTitleFamilies(select, chosen) {
++    const presets = [['theme', t("\u9ed8\u8ba4")], ['segoeUi','Segoe UI'], ['microsoftYahei','Microsoft YaHei UI'],
++      ['microsoftJhenghei','Microsoft JhengHei UI'], ['yuGothicUi','Yu Gothic UI'], ['meiryo','Meiryo UI'],
++      ['arial','Arial'], ['consolas','Consolas'], ['timesNewRoman','Times New Roman']];
++    const keys = new Set(presets.slice(1).map(pair => pair[1].toLowerCase()));
++    const installed = (state.fontFamilies || []).filter(name => !keys.has(name.toLowerCase())).map(name => ['font:' + name, name]);
++    const choices = [...presets, ...installed];
++    if (chosen && !choices.some(pair => pair[0] === chosen)) choices.push([chosen, chosen.replace(/^font:/, '')]);
++    if ([...select.options].map(o => o.value).join('\n') !== choices.map(pair => pair[0]).join('\n')) {
++      select.replaceChildren(...choices.map(([key, label]) => {
++        const option = new Option(label, key);
++        if (key !== 'theme') option.style.fontFamily = '"' + label + '"';
++        return option;
++      }));
++    }
++    select.options[0].text = presets[0][1];
++  }
++
+   function bindFont() {
+-    const select = document.getElementById('fontFamily'), chosen = state.settings.font || '';
++    bindFontSelect('fontFamily', 'font');
++  }
++  function bindFontSelect(id, key) {
++    const select = document.getElementById(id), chosen = state.settings[key] || '';
+     const names = [...(state.fontFamilies || [])];
+     if (chosen && !names.includes(chosen)) names.push(chosen);
+     const wanted = ['', ...names];
+@@ -1600,8 +1646,8 @@
+     select.options[0].text = t("默认");
+     select.value = chosen;
+     select.onchange = () => {
+-      state.settings.font = select.value || null;
+-      commit('font');
++      state.settings[key] = select.value || null;
++      commit(key);
+     };
+   }
+ 
+@@ -1617,7 +1663,7 @@
+     svg.style.cssText = 'position:absolute;width:0;height:0;pointer-events:none';
+     svg.innerHTML = `<defs><filter id="liquid-preview" x="0" y="0" width="100%" height="100%" color-interpolation-filters="sRGB">
+       <feImage result="map" preserveAspectRatio="none"/>
+-      <feDisplacementMap in="SourceGraphic" in2="map" scale="28" xChannelSelector="R" yChannelSelector="G"/>
++      <feDisplacementMap in="SourceGraphic" in2="map" scale="38" xChannelSelector="R" yChannelSelector="G"/>
+     </filter></defs>`;
+     document.body.append(svg);
+     const layer = document.createElement('span');
+@@ -1625,7 +1671,7 @@
+     layer.setAttribute('aria-hidden', 'true');
+     layer.style.filter = 'url(#liquid-preview)';
+     panel.prepend(layer);
+-    liquidMap = { image: svg.querySelector('feImage'), size: '' };
++    liquidMap = { image: svg.querySelector('feImage'), layer, size: '' };
+     panel.addEventListener('pointermove', e => {
+       if (matchMedia('(prefers-reduced-motion: reduce)').matches) return;
+       const rect = panel.getBoundingClientRect();
+@@ -1640,6 +1686,13 @@
+     if (!liquidMap || !plateWidth || !plateHeight) return;
+     // Capture 20px beyond each edge so outward refraction has actual background to sample.
+     const width = plateWidth + 40, height = plateHeight + 40;
++    // Copy the same preview wallpaper behind the lens at the same coordinates so the
++    // displacement bends actual colour boundaries instead of just a translucent wash.
++    const shot = panel.closest('.shot');
++    if (shot) {
++      liquidMap.layer.style.backgroundSize = shot.clientWidth + 'px ' + shot.clientHeight + 'px';
++      liquidMap.layer.style.backgroundPosition = (20 - panel.offsetLeft) + 'px ' + (20 - panel.offsetTop) + 'px';
++    }
+     const size = width + ':' + height;
+     if (liquidMap.size === size) return;
+     const canvas = document.createElement('canvas');
+@@ -2988,6 +3041,28 @@
+       option.dataset.custom = 'true'; sel.add(option);
+     }
+   }
++  function bindTitleColorPicker(select, fence, key) {
++    const picker = document.getElementById('fenceTitleCustomColor');
++    const asHex = value => /^[0-9A-F]{6}$/i.test(value || '') ? '#' + value : null;
++    const preview = () => asHex(select.value) ||
++      (select.value === 'black' ? '#000000' : select.value === 'white' ? '#FFFFFF' :
++        select.value === 'tint' ? (asHex(fence.tint) || (fence.tintSystemAccent ? state.accent : null)) :
++        null) || (state.themeMode === 'light' ? '#000000' : '#FFFFFF');
++    if (document.activeElement !== picker || picker.dataset.scope !== key) picker.value = preview();
++    picker.dataset.scope = key;
++    const selectChange = select.onchange;
++    select.onchange = event => {
++      picker.value = preview();
++      selectChange?.(event);
++    };
++    picker.onchange = () => {
++      const hex = picker.value.slice(1).toUpperCase();
++      const value = hex === '000000' ? 'black' : hex === 'FFFFFF' ? 'white' : hex;
++      ensureOption(select, value === hex ? hex : '', t("自定义 #") + hex);
++      select.value = value;
++      select.dispatchEvent(new Event('change', { bubbles: true }));
++    };
++  }
+   // A new state can have deleted, merged or split fences. fenceSel moves to a fence that exists
+   // (one of the edited ones if any is left). A list of edited fences keeps those that exist; it
+   // ends, back to one fence, when fewer than two are left or when it no longer holds every tab
+@@ -3246,7 +3321,7 @@
+     const tabSel = document.querySelector('[data-fence=tabColor]');
+     const tabPalette = `<option value="">${esc(t("跟随色调"))}</option>` + palette.slice(palette.indexOf('</option>') + 9);
+     if (tabSel.innerHTML !== tabPalette) tabSel.innerHTML = tabPalette;
+-    reveal(document.getElementById('fenceTintTitleOnly'), !!f.tint);
++    reveal(document.getElementById('fenceTintTitleOnly'), !!f.tint || !!f.tintSystemAccent);
+     // 鼠标移入时保持透明 is about the plate that 全透明 shows under the pointer.
+     reveal(document.getElementById('fenceTransparentOnHover'), f.opacity === 'transparent');
+     // A fence is left out of 图标融入背景 only while the setting is on.
+@@ -3256,18 +3331,20 @@
+       const prop = el.dataset.fence;
+       // While several fences are edited, a row they share is drawn after this loop.
+       if (batch && batchFenceTargets(scope, prop).length) return;
+-      const cur = prop === 'portalNavigate' ? !!(f.portal && f.portal.navigate) : prop === 'portalTitleIcon' ? !!((f.portal || f.smart || {}).titleIcon) : f[prop];
++      const cur = prop === 'portalNavigate' ? !!(f.portal && f.portal.navigate) : prop === 'portalTitleIcon' ? !!((f.portal || f.smart || {}).titleIcon) : fenceOptionValue(f, prop);
+       if (el.classList.contains('toggle')) {
+         el.classList.remove('mixed'); el.setAttribute('role', 'switch');
+         el.classList.toggle('on', !!cur); el.setAttribute('aria-checked', String(!!cur));
+         el.onclick = () => { const on = !el.classList.contains('on'); el.classList.toggle('on', on); el.setAttribute('aria-checked', String(on)); setFence(f.id, prop, on); };
+         keyToggle(el);
+       } else if (el.tagName === 'SELECT') {
+-        const value = cur == null ? '' : String(cur);
++        const value = cur == null ? (prop === 'titleFamily' ? 'theme' : '') : String(cur);
++        if (prop === 'titleFamily') populateTitleFamilies(el, value);
+         if (prop === 'tint' || prop === 'tabColor') ensureOption(el, value, t("自定义 #") + value);
+         if (prop === 'titleColor') { ensureOption(el, /^[0-9A-F]{6}$/i.test(value) ? value : '', t("自定义 #") + value); el.querySelector('[value=tint]').disabled = !f.tint; el.closest('.card').querySelector('.s').hidden = !!f.tint; }
+         el.value = value;
+         el.onchange = () => setFence(f.id, prop, prop === 'labelLines' ? Number(el.value) : prop === 'tint' || prop === 'tabColor' ? (el.value || null) : el.value);
++        if (prop === 'titleColor') bindTitleColorPicker(el, f, f.id);
+       } else if (fenceSliders.has(el)) {
+         // Another fence's value replaces whatever the slider still holds.
+         const s = fenceSliders.get(el);
+@@ -3283,10 +3360,18 @@
+     });
+     renderSwatches(fenceTintSwatches, tintSel, 'fenceTint');
+     renderSwatches(fenceTabColorSwatches, tabSel, 'tabColor');
++    const titleBar = document.getElementById('fenceTitleBarColor');
++    const titleBarReset = document.getElementById('fenceTitleBarReset');
++    const hexColor = value => /^[0-9A-F]{6}$/i.test(value || '') ? '#' + value : null;
++    if (document.activeElement !== titleBar) titleBar.value = hexColor(f.titleBarColor) || '#808080';
++    titleBar.onchange = () => setFence(f.id, 'titleBarColor', titleBar.value);
++    titleBarReset.disabled = !f.titleBarColor;
++    titleBarReset.onclick = () => setFence(f.id, 'titleBarColor', null);
++
+     // 应用到所有栅栏: shown while another fence would take something, and not for 「桌面」
+     // arranged like the desktop, whose plate, title and view nothing shows.
+     const deskLike = f.kind === 'inbox' && f.desktopLayout && !f.tabbed;
+-    for (const [card, props] of [['fenceLooksAll', LOOKS_PROPS], ['fenceLayoutAll', LAYOUT_PROPS]]) {
++    for (const [card, props] of [['fenceTitleAll', TITLE_ONLY_PROPS], ['fenceLooksAll', LOOKS_PROPS], ['fenceLayoutAll', LAYOUT_PROPS]]) {
+       document.getElementById(card).hidden = deskLike || !applyTargets(f, props).length;
+       document.getElementById(card + 'Btn').onclick = () => applyToAll(f, props);
+     }
+@@ -3303,11 +3388,11 @@
+     use.onclick = () => { send({ type: 'setNewFences', id: f.id }); toast(t("以后新建的栅栏会用这些设置")); };
+     clear.hidden = !kept;
+     clear.onclick = () => { send({ type: 'setNewFences', id: null }); toast(t("以后新建的栅栏恢复为默认的外观和布局")); };
++    document.getElementById('fenceDock').closest('.card').hidden = deskLike;
+     document.getElementById('fenceDockSide').hidden = deskLike;
+     const times = document.getElementById('dockTimesLink');
+     times.hidden = !f.dock || f.dock === 'none';
+     times.onclick = () => openSearchHit({ page: 'general', card: document.querySelector('#dockTimes .card') });
+-    document.getElementById('fenceDock').onclick = () => { setFence(f.id, 'dockTop', null); toast(t("已停靠到屏幕顶部")); };
+     // 在哪个虚拟桌面显示: once there is more than one desktop; 「桌面」 shows on every one.
+     const desktops = state.virtualDesktops || [];
+     const bound = f.virtualDesktops || [];
+@@ -3326,15 +3411,17 @@
+   // each fence had. The tint comes before the title colour, which can follow it. 「桌面」 while
+   // arranged like the desktop has no plate, title or view of its own and is left out; tool
+   // fences take the looks only.
+-  const LOOKS_PROPS = ['opacity', 'transparentOnHover', 'tint', 'tintTitleOnly', 'titleColor', 'titleSize', 'titleOnHover'];
++  const fenceOptionValue = (f, prop) => f[prop] ?? (prop === 'darkenRolledTitle' ? true : prop === 'rolledTitleDarkness' ? 30 : null);
++  const TITLE_ONLY_PROPS = ['titleColor', 'titleSize', 'titleFamily', 'titleBarColor', 'darkenRolledTitle', 'rolledTitleDarkness'];
++  const LOOKS_PROPS = ['opacityPercent', 'transparentOnHover', 'tint', 'tintSystemAccent', 'tintTitleOnly', 'titleColor', 'titleSize', 'titleFamily', 'titleBarColor', 'darkenRolledTitle', 'rolledTitleDarkness', 'titleOnHover'];
+   const LAYOUT_PROPS = ['layout', 'sort', 'sortOrder', 'foldersFirst', 'iconSize', 'spacingPx', 'labelLines', 'iconAlign'];
+   const applyTargets = (src, props) => (state.fences || []).filter(x => x.id !== src.id
+     && !(x.kind === 'inbox' && x.desktopLayout && !x.tabbed) && !(props === LAYOUT_PROPS && x.tool));
+   // The program resets a fence's 排序方向 when its 排序方式 changes. So 排序方向 is always sent
+   // together with a changed 排序方式, also when both fences have the same 排序方向 now.
+   const applyToAllChanges = (src, props) => applyTargets(src, props).flatMap(x => props
+-    .filter(p => JSON.stringify(x[p] ?? null) !== JSON.stringify(src[p] ?? null) || (p === 'sortOrder' && x.sort !== src.sort))
+-    .map(p => ({ id: x.id, prop: p, value: src[p] ?? null, old: x[p] ?? null })));
++    .filter(p => JSON.stringify(fenceOptionValue(x, p)) !== JSON.stringify(fenceOptionValue(src, p)) || (p === 'sortOrder' && x.sort !== src.sort))
++    .map(p => ({ id: x.id, prop: p, value: fenceOptionValue(src, p), old: fenceOptionValue(x, p) })));
+   function applyToAll(src, props) {
+     const changes = applyToAllChanges(src, props);
+     const fences = new Set(changes.map(c => c.id)).size;
+@@ -3355,7 +3442,7 @@
+   // so a fence that was left out stays left out.
+   const BATCH_ICONS = [...LAYOUT_PROPS, 'blendIcons'];
+   const BATCH_PROPS = [...BATCH_LOOKS, ...BATCH_ICONS, ...BATCH_BEHAVIOUR];
+-  const WINDOW_FENCE_PROPS = new Set(['opacity', 'transparentOnHover', 'tint', 'tintTitleOnly', 'titleOnHover', 'locked', 'excludeFromQuickHide', 'expandUpward']);
++  const WINDOW_FENCE_PROPS = new Set(['titleFamily', 'titleBarColor', 'darkenRolledTitle', 'rolledTitleDarkness', 'opacityPercent', 'transparentOnHover', 'tint', 'tintSystemAccent', 'tintTitleOnly', 'titleOnHover', 'locked', 'excludeFromQuickHide', 'expandUpward']);
+   const desktopIconsFence = f => !!f.desktopLayout && !f.tabbed;
+   const iconsShown = f => !(f.layout === 'list' || f.layout === 'details') || (!!f.desktopLayout && !f.tabbed);
+   // Whether a fence of this kind has the property at all: 「桌面」 arranged like the desktop has
+@@ -3368,7 +3455,7 @@
+   // 文字大小 on notes and script fences, 只给标题栏上色 with a tint, 鼠标移入时保持透明 with 全透明,
+   // 图标名称 where icons show.
+   const batchNowHas = (f, prop) => (prop !== 'textSize' || ['note', 'script'].includes(f.tool?.kind))
+-    && (prop !== 'tintTitleOnly' || !!f.tint) && (prop !== 'transparentOnHover' || f.opacity === 'transparent')
++    && (prop !== 'tintTitleOnly' || !!f.tint || !!f.tintSystemAccent) && (prop !== 'transparentOnHover' || f.opacity === 'transparent')
+     && (prop !== 'labelLines' || iconsShown(f)) && (prop !== 'blendIcons' || !!state.settings.icons.chameleon);
+   const oncePerWindow = (fences, prop) => WINDOW_FENCE_PROPS.has(prop) ? [...new Map(fences.map(f => [windowOfFence(f), f])).values()] : fences;
+   const fenceChangeId = (f, prop) => WINDOW_FENCE_PROPS.has(prop) ? windowOfFence(f) : f.id;
+@@ -3390,8 +3477,8 @@
+       card.classList.remove('scope-hidden', 'disabled');
+       card.hidden = false;
+       card.style.display = '';
+-      const value = targets[0][prop] ?? null;
+-      const mixed = targets.some(f => (f[prop] ?? null) !== value);
++      const value = fenceOptionValue(targets[0], prop);
++      const mixed = targets.some(f => fenceOptionValue(f, prop) !== value);
+       const apply = next => sendFenceBatch(prop, targets, next);
+       if (el.classList.contains('toggle')) {
+         el.classList.toggle('on', !mixed && !!value);
+@@ -3402,6 +3489,7 @@
+         keyToggle(el);
+       } else if (el.tagName === 'SELECT') {
+         el.disabled = false;
++        if (prop === 'titleFamily') populateTitleFamilies(el, mixed ? '' : value);
+         if (prop === 'tint') ensureOption(el, mixed ? '' : value, t("自定义 #") + value);
+         if (prop === 'titleColor') {
+           ensureOption(el, !mixed && /^[0-9A-F]{6}$/i.test(value || '') ? value : '', t("自定义 #") + value);
+@@ -3414,10 +3502,11 @@
+           option.disabled = true;
+           el.prepend(option);
+         }
+-        el.value = mixed ? '__mixed' : value ?? '';
++        el.value = mixed ? '__mixed' : value ?? (prop === 'titleFamily' ? 'theme' : '');
+         el.onchange = () => {
+           if (el.value !== '__mixed') apply(prop === 'labelLines' ? Number(el.value) : prop === 'tint' ? el.value || null : el.value);
+         };
++        if (prop === 'titleColor') bindTitleColorPicker(el, targets[0], targets.map(f => f.id).join('|'));
+       } else if (fenceSliders.has(el)) {
+         // A new value from the state replaces what the slider holds only when the edited fences
+         // changed: a state that arrives during a drag leaves the drag alone. No live ticks: the
+@@ -3467,12 +3556,12 @@
+   // moves that fence's title bar, which 撤销 could not take back. A fence that is gone since
+   // the row was drawn is left out.
+   function sendFenceBatch(prop, targets, next) {
+-    targets = targets.map(f => fenceById(f.id)).filter(f => f && (typeof next !== 'boolean' || !!f[prop] !== next));
++    targets = targets.map(f => fenceById(f.id)).filter(f => f && (typeof next !== 'boolean' || !!fenceOptionValue(f, prop) !== next));
+     if (!targets.length) return;
+     const windows = new Set(targets.map(windowOfFence));
+     // The fences 撤销 sets back: these, and for a window's property every tab of it.
+     const back = WINDOW_FENCE_PROPS.has(prop) ? (state.fences || []).filter(f => windows.has(windowOfFence(f))) : targets;
+-    const undo = [...targets.map(f => ({ id: fenceChangeId(f, prop), prop, value: f[prop] ?? null })),
++    const undo = [...targets.map(f => ({ id: fenceChangeId(f, prop), prop, value: fenceOptionValue(f, prop) })),
+       ...back.flatMap(f => batchAlsoChanges(f, prop, next).map(p => ({ id: fenceChangeId(f, p), prop: p, value: f[p] ?? null })))];
+     const windowThen = new Map(undo.map(c => [c.id, windowOfFence(fenceById(c.id))]));
+     send({ type: 'setFences', what: 'batch', changes: targets.map(f => ({ id: fenceChangeId(f, prop), prop, value: next })) });
