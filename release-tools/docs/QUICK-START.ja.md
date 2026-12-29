@@ -1,33 +1,47 @@
-# PecoFence-WinRust 統合パッケージ クイックスタート
+# PecoFence-WinRust — クイックスタート
 
 [English](../QUICK-START.md) | [简体中文](QUICK-START.zh-CN.md) | [繁體中文](QUICK-START.zh-TW.md) | 日本語
 
-**非公式版：** PecoFence v0.5.7 + WinRust v0.9.1 x64、パッケージ r1。
+原作者：[DayuanJiang](https://github.com/DayuanJiang) 氏と [PecoFence](https://github.com/DayuanJiang/PecoFence) の貢献者。WinRust は [HuhDept](https://github.com/HuhDept/WinRust)、Lemxy と貢献者によるものです。PecoFence v0.5.7 と WinRust v0.9.1 を基にした非公式改変版です。
 
-原作者は [DayuanJiang](https://github.com/DayuanJiang) 氏と PecoFence 貢献者の皆様です。WinRust は [HuhDept/WinRust](https://github.com/HuhDept/WinRust)、Lemxy および貢献者の皆様に帰属します。上流と第三者のライセンス表示を保持しています。公式リリースや公式署名版ではありません。
+## ダウンロードとインストール
 
-## 使用前
+**[PecoFence-WinRust Windows x64 ポータブル版](https://github.com/Jasper0324/PecoFence-WinRust/releases/download/v0.5.7-winrust-0.9.1-r2/PecoFence-WinRust-v0.5.7-winrust-0.9.1-r2-x64.zip)** · [リリースノートと SHA-256](https://github.com/Jasper0324/PecoFence-WinRust/releases/tag/v0.5.7-winrust-0.9.1-r2)
 
-Windows 11 x64、既定の場所にインストールされた未改変の WinRust v0.9.1 の置き換えデスクトップコンポーネント、WebView2 Runtime が必要です。他のバージョン・改変版には対応しません。バージョンやハッシュが一致しない場合、上書きを拒否します。作業を保存し、他の PecoFence を正常終了してレイアウトをバックアップしてください。ZIP の SHA-256 を SHA256SUMS.txt と照合し、固定したフォルダーに展開してください。改変された実行ファイルは公式署名なしです。ソースを確認し、信頼できる場合のみ使用してください。公式アップデートで改変実行ファイルを直接上書きしないでください。
+**[公式 WinRust v0.9.1](https://github.com/HuhDept/WinRust/releases/tag/v0.9.1) を別途インストールしてください。** WinRust 本体やインストーラーは同梱しません。PecoFence、バージョン専用の必要なデスクトップ互換コンポーネント（`rust-explorer.exe`）、導入・復元スクリプトのみです。アイコン重複の防止とフェンス終了時のアイコン復元には、このコンポーネントが必要です。
 
-## クイックセットアップ（コンパイラ不要）
+### インストール手順（ビルド不要）
 
-1. Setup.cmd を通常のユーザー権限で開き、1 で状態を確認します。
-2. 2 を選択して対応する WinRust デスクトップパッチを導入し、管理者権限と変更内容の確認に同意します。バージョン・ハッシュを確認して原版を保存します。完了したら作業を保存し、**ご自身で Windows を再起動**してください。自動再起動やシェルの強制終了は行いません。
-3. 再起動後、3 または Open-Settings.cmd でポータブル PecoFence を起動し、Enhanced/config/ の設定を作成します。.portable と .winrust を削除しないでください。
-4. 一般ユーザー権限で 4 を選択し、このポータブル設定をブリッジに接続します。設定の変更が必要な場合、hideRealIcons=false、hideInboxWhenIconsShown=true に設定してください。起動中は次の CLI でも変更できます。
+1. [公式 WinRust v0.9.1 リリース](https://github.com/HuhDept/WinRust/releases/tag/v0.9.1) から `WinRust.exe` を取得し、WinRust の置き換えデスクトップを有効にして導入します（Windows 標準デスクトップモードではありません）。Windows 11 x64、既定のインストール先、WebView2 Runtime が必要です。
+2. 上記 PecoFence ZIP をダウンロードし、リリースの SHA-256 を確認して、恒久的なフォルダーに展開してください。既存のデスクトップファイルとレイアウトをバックアップし、他の PecoFence を通常終了します。
+3. 通常のユーザー権限で `Setup.cmd` を開き、**1 — Check status** を選択します。公式 v0.9.1 と確認できたら **2 — Install** を選択し、管理者権限と変更を承認してから、ご自身で Windows を再起動してください。
+4. 再起動後、`Open-Settings.cmd`（または **3**）を実行します。一般設定の Windows デスクトップアイコンを **表示し、「デスクトップ」フェンスは表示しない** に設定し、全体のアイコン非表示は選択しないでください。一度通常終了し設定を保存後、**4 — Connect** を選択して、`Open-Settings.cmd` を再度起動します。
+5. 任意：**5** を選択し、WinRust デスクトップの右クリックメニューに PecoFence を追加できます。
+
+### 日常の使い方
+
+- **フェンスの作成：** デスクトップの空白を右クリックして登録した PecoFence 項目を選ぶか、一般設定で矩形ドラッグ時の新規フェンスボタンを有効にし、左ドラッグで範囲を指定します。
+- **整理：** デスクトップのショートカットやファイルを通常フェンスへドラッグし、外へドラッグすると分類を解除できます。まずテスト用ショートカットで確認してください。元のファイルは削除しません。
+- **カスタマイズ：** フェンスを右クリック、または設定のフェンスページで名前、タイトルと項目のフォント・色、不透明度、テーマ、項目数の表示を調整します。
+- **ドッキングとサイズ：** 上端ドッキングを有効にすると、タイトルにマウスを置いて展開できます。行・列単位のサイズスナップも有効にできます。
+- **自動起動：** 一般設定の Windows と同時起動を有効にします。設定を再度開くには `Open-Settings.cmd` を使用してください。公式アップデーターで改変版を上書きしないでください。
+
+### 復元とトラブルシューティング
+
+Setup の **6 — Disconnect** で連携を解除し、PecoFence を通常終了します。メニュー登録済みの場合は **8** を選択し、**7 — Restore** で公式 WinRust コンポーネントを復元して再起動します。バージョンやハッシュが一致しない場合は中止してください。正常に連携されている場合、PecoFence 終了時に通常のデスクトップアイコンが戻ります。重複を解消するためにデスクトップファイルを削除しないでください。
+
+
+互換コンポーネントは公式署名がなく、デスクトップシェルに変更を加えます。作業を保存し、ソースを確認してから導入してください。WinRust 更新時には対応パッチが必要です。実際の Windows 11 と隔離環境での置換・復元テストは実施済みですが、すべての新規導入環境では未検証です。
+
+## コマンドラインによる代替手順
+
+デスクトップアイコンの設定が見つからない場合、PecoFence の実行中に展開先で PowerShell を開きます。
+
 ~~~powershell
 .\Enhanced\pecofence-cli.exe --instance winrust-enhanced settings set hideRealIcons false
 .\Enhanced\pecofence-cli.exe --instance winrust-enhanced settings set hideInboxWhenIconsShown true
 ~~~
-5. 必要に応じて 5 からデスクトップ右クリックメニューを登録し、フェンスを作成します。
 
-PowerShell の実行ポリシーによりスクリプトが制限される場合は、内容を確認のうえ、組織の許可された運用ポリシーに従ってください。このパッケージは実行ポリシーを変更・回避しません。
+PowerShell の実行ポリシーにより Setup.cmd が制限されている場合は、スクリプトを確認し、環境で許可されたポリシーに従ってください。本パッケージはポリシーを変更しません。Enhanced の .portable、.winrust、ローカル生成の config および公式版バックアップを保持してください。
 
-## 復元とトラブルシューティング
-
-6 でこのポータブル版のブリッジを切断し、PecoFence を正常終了してください。メニューを登録した場合は 8 で解除します。7 で検証済み公式 WinRust 実行ファイルを復元し、ご自身で再起動してください。バージョンやハッシュが一致しない場合は拒否します。実際のデスクトップファイルを削除したり、既存の設定を上書きしたりしないでください。
-
-## 内容
-
-Enhanced/ はポータブル版 PecoFence、WinRust/ は指定バージョン用のデスクトップパッチ、release-tools/ と menu-integration/ は確認可能なスクリプト、release-manifest.json と SHA256SUMS.txt はバージョンとハッシュです。個人のレイアウト、ショートカット、非公開パス、認証情報、利用履歴は含まれません。ソースコードは [公開リポジトリ](https://github.com/Jasper0324/PecoFence-WinRust) にあります。
+[GitHub](https://github.com/Jasper0324/PecoFence-WinRust) · [Source / Build](https://github.com/Jasper0324/PecoFence-WinRust/blob/main/docs/winrust/BUILD.md)

@@ -8,11 +8,35 @@ English | [简体中文](docs/winrust/README.zh-CN.md) | [繁體中文](docs/win
 >
 > This independent derivative is based on PecoFence v0.5.7 under Apache-2.0. The companion patch targets [WinRust](https://github.com/HuhDept/WinRust) v0.9.1; credit to HuhDept, Lemxy and the WinRust contributors. This is not an official product, release, endorsement or code-signing identity of either upstream project.
 
-## Download ready-to-use package
+## Download & install
 
-**[Download the Windows x64 integration ZIP](https://github.com/Jasper0324/PecoFence-WinRust/releases/download/v0.5.7-winrust-0.9.1-r1/PecoFence-WinRust-v0.5.7-winrust-0.9.1-r1-x64.zip)** · [Release notes and SHA-256 checksum](https://github.com/Jasper0324/PecoFence-WinRust/releases/tag/v0.5.7-winrust-0.9.1-r1)
+**[Download PecoFence-WinRust for Windows x64](https://github.com/Jasper0324/PecoFence-WinRust/releases/download/v0.5.7-winrust-0.9.1-r2/PecoFence-WinRust-v0.5.7-winrust-0.9.1-r2-x64.zip)** · [Release notes and SHA-256](https://github.com/Jasper0324/PecoFence-WinRust/releases/tag/v0.5.7-winrust-0.9.1-r2)
 
-The ZIP contains the portable PecoFence binaries, the version-matched WinRust v0.9.1 desktop companion, and a guided Setup.cmd menu with verified backup and restore. No compiler is required. The package is unsigned and **only supports the exact recognized official WinRust v0.9.1 desktop binary**. Read the [quick-start instructions](release-tools/QUICK-START.md), verify the checksum, save your work and test before replacing the shell.
+**Requires [official WinRust v0.9.1](https://github.com/HuhDept/WinRust/releases/tag/v0.9.1) installed separately.** This download is not a WinRust distribution. It contains PecoFence, the small version-specific compatibility component (`rust-explorer.exe`), and setup/rollback scripts. The component is essential: stock WinRust alone cannot prevent duplicate icons or restore them reliably when fences disappear.
+
+### Installation (no compiler required)
+
+1. Download `WinRust.exe` from the [official v0.9.1 release](https://github.com/HuhDept/WinRust/releases/tag/v0.9.1), install WinRust with its replacement desktop (not native Windows desktop mode), and confirm v0.9.1 is installed. Requires Windows 11 x64, default installation paths and WebView2 Runtime.
+2. Download the PecoFence ZIP above, verify its SHA-256 against the release checksum, and extract to a permanent folder. Back up existing desktop files/layouts; exit other PecoFence instances. Keep the extracted folder intact.
+3. Double-click `Setup.cmd` normally (not as administrator). Select **1 — Check status**. Only proceed if the official v0.9.1 desktop component is recognized. Select **2 — Install matching desktop bridge**, approve the UAC and file-swap confirmation, then restart Windows yourself.
+4. After restarting, run `Open-Settings.cmd` (or setup option **3**). In **General → Windows desktop icons**, choose **Shown, without the Desktop fence**. The compatibility bridge, not PecoFence's global hide option, handles duplicate icons. Exit PecoFence normally once to save the configuration, then choose setup option **4 — Connect**. Launch `Open-Settings.cmd` again.
+5. Optional: choose setup option **5** to add the PecoFence entry to WinRust's desktop right-click menu.
+
+### Everyday use
+
+- **Create a fence:** right-click an empty desktop area and choose the registered PecoFence entry, or enable the new-fence rectangle option in General and drag a rectangle on empty desktop space.
+- **Organize:** drag an existing desktop icon into an ordinary fence. Drag it back out to ungroup it. Use a temporary shortcut to test first; the underlying desktop file is not deleted.
+- **Customize:** right-click a fence or open Settings → Fences to rename it, set separate title/item fonts, colors, opacity, theme, and hide item count.
+- **Dock and resize:** enable top docking for a fence, hover its title to expand, and enable whole-row/column resize snapping in Settings for tidy icon grids.
+- **Start automatically:** enable Start with Windows in General. To reopen settings anytime, double-click `Open-Settings.cmd`; do not run an official PecoFence updater over this modified copy.
+
+### Undo or troubleshoot
+
+In setup choose **6 — Disconnect**, exit PecoFence, then **8** if the optional menu was registered. Choose **7 — Restore original WinRust**, confirm, and reboot. If the installer reports an unknown version/hash, stop; it deliberately refuses to touch other builds. With the bridge connected, exiting PecoFence should restore ordinary desktop icons. Do not delete desktop files to resolve duplicates.
+
+[Full quick-start guide](release-tools/QUICK-START.md) · [Build from source](docs/winrust/BUILD.md)
+
+The unsigned compatibility component affects the Windows shell. Save work and review the source before installing; future WinRust updates require a new matching patch. The package is tested on an existing Windows 11 setup and in an isolated swap/restore fixture, not every clean-install configuration.
 
 ## Why this project exists
 

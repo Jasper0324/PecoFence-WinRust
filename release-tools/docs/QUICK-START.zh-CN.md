@@ -1,33 +1,47 @@
-# PecoFence-WinRust 整合包快速使用说明
+# PecoFence-WinRust — 快速使用指南
 
 [English](../QUICK-START.md) | 简体中文 | [繁體中文](QUICK-START.zh-TW.md) | [日本語](QUICK-START.ja.md)
 
-**非官方版本：** PecoFence v0.5.7 + WinRust v0.9.1 x64，发行包 r1。
+原作者：[DayuanJiang](https://github.com/DayuanJiang) 及 [PecoFence](https://github.com/DayuanJiang/PecoFence) 贡献者；WinRust 原作者 [HuhDept](https://github.com/HuhDept/WinRust)、Lemxy 及贡献者。基于 PecoFence v0.5.7 与 WinRust v0.9.1 的非官方改版。
 
-原作者：[DayuanJiang](https://github.com/DayuanJiang) 与 PecoFence 贡献者；配套 WinRust 来源 [HuhDept/WinRust](https://github.com/HuhDept/WinRust)、Lemxy 和贡献者。保留上游及第三方许可证与署名。本包不是上游官方签名或发布版。
+## 下载与安装
 
-## 使用前
+**[下载 PecoFence-WinRust Windows x64 便携包](https://github.com/Jasper0324/PecoFence-WinRust/releases/download/v0.5.7-winrust-0.9.1-r2/PecoFence-WinRust-v0.5.7-winrust-0.9.1-r2-x64.zip)** · [发行说明及 SHA-256](https://github.com/Jasper0324/PecoFence-WinRust/releases/tag/v0.5.7-winrust-0.9.1-r2)
 
-目前仅支持 Windows 11 x64、默认安装位置的原版 WinRust v0.9.1 替换桌面组件，并需要 WebView2 Runtime。已有其他修改版或其他 WinRust 版本时，脚本会因版本或哈希不匹配拒绝覆盖。请保存工作、正常退出其他 PecoFence 实例并备份原布局。下载 ZIP 后核对 SHA256SUMS.txt 的压缩包校验值，解压到长期保留的目录。发布的定制程序未经官方签名；请核对源码并自行判断是否信任。不要用官方更新直接覆盖定制程序。
+**需自行安装 [官方 WinRust v0.9.1](https://github.com/HuhDept/WinRust/releases/tag/v0.9.1)。** 本包不包含 WinRust 安装包或整套 WinRust，仅包含 PecoFence、必需的版本专用桌面兼容组件（`rust-explorer.exe`）及安装、回滚脚本。该组件负责解决重复图标和围栏退出后的图标恢复问题，不能省略。
 
-## 快速安装（不需要编译）
+### 安装步骤（无需编译）
 
-1. 正常双击 Setup.cmd，选择 1 检查版本与文件状态，确定 WinRust 是受支持的原版。
-2. 选择 2 安装配套 WinRust 桌面补丁，确认管理员授权及变更。脚本会核实版本和哈希、保留原版；安装完成后保存工作，**自行重启电脑**。不会自动关闭桌面或强制重启。
-3. 重启后选择 3，或双击 Open-Settings.cmd 启动便携版 PecoFence，使其在 Enhanced/config/ 生成配置。不要删除 .portable 和 .winrust。
-4. 在普通用户模式选择 4，关联此便携版配置。若提示设置不符，在 PecoFence 中调整 hideRealIcons=false、hideInboxWhenIconsShown=true，也可用以下命令：
+1. 从 [WinRust v0.9.1 官方发行页](https://github.com/HuhDept/WinRust/releases/tag/v0.9.1) 下载 `WinRust.exe`，安装 WinRust 并启用替换桌面，而非 Windows 原生桌面模式。要求 Windows 11 x64、默认安装路径及 WebView2 Runtime。
+2. 下载上面的 PecoFence ZIP，核对发行页的 SHA-256，解压到长期保留的文件夹。备份已有桌面文件和布局，正常退出其他 PecoFence 实例。
+3. 普通用户双击 `Setup.cmd`，选 **1 检查状态**；确认识别官方 v0.9.1 后选 **2 安装桌面兼容组件**，确认管理员授权及变更，完成后自行重启电脑。
+4. 重启后运行 `Open-Settings.cmd`（或选 **3**）。在 **常规 → Windows 桌面图标** 选择 **显示，不显示“桌面”栅栏**。由兼容组件管理重复图标，不要使用全局隐藏图标。正常退出 PecoFence 一次保存配置，再选 **4 关联配置**，最后重新运行 `Open-Settings.cmd`。
+5. 可选：选 **5** 注册 WinRust 桌面右键新建围栏菜单。
+
+### 日常使用
+
+- **新建围栏：** 在桌面空白处右键选择已注册的 PecoFence 菜单；也可在常规设置启用拖出矩形显示“新建栅栏”，左键框选后创建。
+- **整理图标：** 把桌面快捷方式或文件拖入普通围栏，拖出可取消归类。先用临时快捷方式测试；不会删除原始桌面文件。
+- **自定义：** 右键围栏或进入设置 → 栅栏，调整标题、标题与图标名称字体、颜色、透明度、主题、项目数量显示。
+- **停靠与缩放：** 开启顶部停靠，鼠标悬停标题区域即可展开；启用按整行整列对齐，缩放时保持图标整齐。
+- **开机启动：** 常规设置开启“随 Windows 启动”；以后双击 `Open-Settings.cmd` 打开设置。不要用官方 PecoFence 更新覆盖定制版。
+
+### 回滚与故障排查
+
+在 Setup 选 **6 断开关联**，正常退出 PecoFence；如注册过右键菜单选 **8**，再选 **7 恢复原版 WinRust 组件**并重启。版本或哈希不匹配时请停止，脚本不会覆盖不支持的版本。已正确关联时，退出 PecoFence 应恢复普通桌面图标。不要为解决重复图标而删除桌面文件。
+
+
+此兼容组件未经官方签名，涉及桌面外壳替换，操作前请保存工作并审阅源码。未来 WinRust 更新需要对应的新补丁；已在实际 Windows 11 环境及隔离安装/回滚测试中验证，尚未覆盖所有全新安装环境。
+
+## 命令行备用方式
+
+如果找不到桌面图标设置，在 PecoFence 运行时从解压目录打开 PowerShell，执行：
+
 ~~~powershell
 .\Enhanced\pecofence-cli.exe --instance winrust-enhanced settings set hideRealIcons false
 .\Enhanced\pecofence-cli.exe --instance winrust-enhanced settings set hideInboxWhenIconsShown true
 ~~~
-5. 需要原生桌面右键创建围栏时可选择 5 注册菜单，不需要则跳过。然后正常创建围栏。
 
-如 Windows PowerShell 执行策略限制脚本，请先审阅脚本，并按所在环境允许的策略使用 PowerShell。本包不会修改或绕过执行策略。
+如果 PowerShell 执行策略限制 Setup.cmd，请先审阅脚本，根据所在环境允许的策略执行。本包不修改执行策略。保留 Enhanced 下的 .portable、.winrust 标记及本地生成的 config 配置和原版备份。
 
-## 回滚与故障排查
-
-选择 6 断开此便携版的桥接标记（普通图标应恢复）；从 PecoFence 正常退出。注册过菜单时选择 8 取消注册。选择 7 恢复经验证的官方 WinRust 组件，然后自行重启。未知版本、哈希不匹配及缺少原版备份时拒绝恢复。禁止删除真实桌面文件；保留已有配置与备份。
-
-## 包内文件
-
-Enhanced/ 为便携版 PecoFence，WinRust/ 为指定版本配套桌面补丁程序，release-tools/ 与 menu-integration/ 是可审阅的脚本，release-manifest.json 和 SHA256SUMS.txt 为版本及哈希清单。配置只在用户运行时于本地生成，不包含任何个人布局、快捷方式、私人路径、凭据或使用记录。源码与补丁见 [公开仓库](https://github.com/Jasper0324/PecoFence-WinRust)。
+[GitHub](https://github.com/Jasper0324/PecoFence-WinRust) · [Source / Build](https://github.com/Jasper0324/PecoFence-WinRust/blob/main/docs/winrust/BUILD.md)

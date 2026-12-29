@@ -22,7 +22,7 @@ $manifest = Get-Content -LiteralPath $manifestPath -Raw | ConvertFrom-Json
 $stockExpected='0DB4C715B5986DBBA5D3A30E681714E893DE8E03A5433FB5719768A5589BDA64'
 if ($manifest.winrustVersion -ne 'v0.9.1' -or $manifest.officialRustExplorerSha256 -ne $stockExpected -or $manifest.patchedRustExplorerSha256 -notmatch '^[0-9A-Fa-f]{64}$') { throw 'Invalid release manifest.' }
 $patchedExpected=[string]$manifest.patchedRustExplorerSha256
-$source=Join-Path $package 'WinRust\rust-explorer.exe'
+$source=Join-Path $package 'compatibility-bridge\rust-explorer.exe'
 $target=Join-Path ( [IO.Path]::GetFullPath($ExplorerDirectory) ) 'rust-explorer.exe'
 $versionFile=Join-Path ( [IO.Path]::GetFullPath($WinRustRoot) ) 'version.txt'
 $backup="$target.pecofence-v0.9.1-official"

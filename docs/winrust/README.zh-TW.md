@@ -8,11 +8,35 @@
 >
 > 本專案基於 Apache-2.0 授權的 PecoFence v0.5.7 獨立修改。配套補丁適用於 [WinRust](https://github.com/HuhDept/WinRust) v0.9.1，感謝 HuhDept、Lemxy 及 WinRust 貢獻者。本專案並非兩個上游專案的官方產品、發行版本、背書或程式碼簽章身分。
 
-## 下載即用整合包
+## 下載與安裝
 
-**[下載 Windows x64 整合 ZIP](https://github.com/Jasper0324/PecoFence-WinRust/releases/download/v0.5.7-winrust-0.9.1-r1/PecoFence-WinRust-v0.5.7-winrust-0.9.1-r1-x64.zip)** · [發行說明及 SHA-256 驗證](https://github.com/Jasper0324/PecoFence-WinRust/releases/tag/v0.5.7-winrust-0.9.1-r1)
+**[下載 PecoFence-WinRust Windows x64 可攜版](https://github.com/Jasper0324/PecoFence-WinRust/releases/download/v0.5.7-winrust-0.9.1-r2/PecoFence-WinRust-v0.5.7-winrust-0.9.1-r2-x64.zip)** · [發行說明與 SHA-256](https://github.com/Jasper0324/PecoFence-WinRust/releases/tag/v0.5.7-winrust-0.9.1-r2)
 
-內含 PecoFence 可攜版、WinRust v0.9.1 配套桌面程式、具版本與雜湊驗證的互動式 Setup.cmd，以及安裝、復原腳本。無須編譯。此包未經官方簽章，僅接受已識別的官方 WinRust v0.9.1 桌面執行檔。請先閱讀[快速使用指南](../../release-tools/docs/QUICK-START.zh-TW.md)，檢查驗證值並儲存工作。
+**需自行安裝 [官方 WinRust v0.9.1](https://github.com/HuhDept/WinRust/releases/tag/v0.9.1)。** 本套件不包含 WinRust 安裝程式或整套 WinRust，僅包含 PecoFence、必要的版本專用桌面相容元件（`rust-explorer.exe`）與安裝、復原腳本。此元件是解決重複圖示及圍欄結束後恢復圖示的必要部分。
+
+### 安裝步驟（無需編譯）
+
+1. 從 [官方 WinRust v0.9.1 發行頁](https://github.com/HuhDept/WinRust/releases/tag/v0.9.1) 下載 `WinRust.exe`，安裝並啟用 WinRust 取代桌面的模式，而非 Windows 原生桌面。需 Windows 11 x64、預設安裝路徑及 WebView2 Runtime。
+2. 下載上方 PecoFence ZIP，核對發行頁 SHA-256，解壓縮到長期保留的位置。備份原有桌面檔案及配置，正常結束其他 PecoFence 執行個體。
+3. 以一般使用者開啟 `Setup.cmd`，選 **1 檢查狀態**，確認官方 v0.9.1 後選 **2 安裝桌面相容元件**，核准管理員授權及變更，完成後自行重新啟動 Windows。
+4. 重啟後執行 `Open-Settings.cmd`（或選 **3**）。在 **一般 → Windows 桌面圖示** 選擇 **顯示，不顯示「桌面」圍欄**，勿使用全域隱藏圖示。正常結束 PecoFence 一次以儲存設定，選 **4 連結設定**，再執行 `Open-Settings.cmd`。
+5. 可選：選 **5** 註冊 WinRust 桌面右鍵新增圍欄選項。
+
+### 日常使用
+
+- **新增圍欄：** 桌面空白處按右鍵，選已註冊的 PecoFence 選項；或啟用拖曳矩形時顯示新增圍欄，再用滑鼠左鍵框選。
+- **整理圖示：** 將桌面檔案或捷徑拖入一般圍欄，拖出即可取消分類。先用暫時捷徑測試，不會刪除原檔案。
+- **自訂：** 右鍵圍欄或開啟設定 → 圍欄，調整名稱、標題和項目字型、顏色、不透明度、主題與項目數量顯示。
+- **停駐與縮放：** 啟用頂端停駐，滑鼠懸停即可展開；開啟按整列整欄對齊。
+- **開機啟動：** 在一般設定啟用隨 Windows 啟動。透過 `Open-Settings.cmd` 再次開啟設定，不要直接使用官方更新覆蓋改版。
+
+### 復原與疑難排解
+
+在 Setup 選 **6 中斷連結**，正常結束 PecoFence；若已註冊選單則選 **8**，再選 **7 恢復原版 WinRust 元件**後重啟。版本或雜湊不符時請停止，不會覆寫不支援的版本。正確連結後，結束 PecoFence 應恢復一般桌面圖示。不要為解決重複圖示而刪除桌面檔案。
+
+[完整快速使用說明](../../release-tools/docs/QUICK-START.zh-TW.md) · [從原始碼建置](BUILD.md)
+
+相容元件未經官方簽章，涉及桌面外殼，請先儲存工作並檢閱原始碼。未來 WinRust 更新需要相應的新補丁；已在實際 Windows 11 及隔離安裝與復原測試中驗證，未涵蓋所有全新安裝環境。
 
 ## 專案目的
 
