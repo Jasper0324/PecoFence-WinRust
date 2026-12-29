@@ -10,6 +10,17 @@
 
 **需自行安裝 [官方 WinRust v0.9.1](https://github.com/HuhDept/WinRust/releases/tag/v0.9.1)。** 本套件不包含 WinRust 安裝程式或整套 WinRust，僅包含 PecoFence、必要的版本專用桌面相容元件（`rust-explorer.exe`）與安裝、復原腳本。此元件是解決重複圖示及圍欄結束後恢復圖示的必要部分。
 
+### 選擇版本
+
+- **[安裝版 EXE](https://github.com/Jasper0324/PecoFence-WinRust/releases/download/v0.5.7-winrust-0.9.1-r2/PecoFence-WinRust-v0.5.7-winrust-0.9.1-r2-x64-setup.exe)**：適合標準 Windows 安裝。核對 `SHA256SUMS-installer.txt`，執行安裝精靈並選擇新的空資料夾（預設 `%LOCALAPPDATA%\Programs\PecoFence-WinRust`），可選桌面捷徑。自動登錄至已安裝的應用程式並建立開始選單捷徑。不會自動安裝 WinRust 或取代桌面外殼。
+- **可攜版 ZIP**（上方連結）：解壓縮到長期保留的位置即可，不會登錄至 Windows 應用程式清單。
+
+兩版功能相同，設定皆儲存在各自的 `Enhanced/config/`。切換前備份版面配置、結束舊版 PecoFence 並中斷其相容連結與選單；不會自動移轉設定。
+
+**安裝版：** 精靈完成後開啟相容元件設定，或從開始選單 **PecoFence-WinRust → 設定 WinRust 相容元件** 開啟，依下方第 3～5 步操作（精靈已完成解壓縮）。連結後可藉由開始選單或桌面捷徑再次開啟設定。
+
+**解除安裝：** 先在相容元件設定選 6 中斷連結，正常結束 PecoFence；若註冊過選單，選 8；不再使用補丁時選 7 復原官方 WinRust 並重新啟動。再前往 Windows 設定 → 應用程式 → 已安裝的應用程式 → PecoFence-WinRust → 解除安裝。仍在執行或已連結自己的相容元件/選單時拒絕解除安裝。保留本機設定及個人檔案，不會擅自覆寫 WinRust 外殼。
+
 ### 安裝步驟（無需編譯）
 
 1. 從 [官方 WinRust v0.9.1 發行頁](https://github.com/HuhDept/WinRust/releases/tag/v0.9.1) 下載 `WinRust.exe`，安裝並啟用 WinRust 取代桌面的模式，而非 Windows 原生桌面。需 Windows 11 x64、預設安裝路徑及 WebView2 Runtime。

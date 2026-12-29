@@ -10,6 +10,17 @@ Original author: [DayuanJiang](https://github.com/DayuanJiang), creator of [Peco
 
 **Requires [official WinRust v0.9.1](https://github.com/HuhDept/WinRust/releases/tag/v0.9.1) installed separately.** This download is not a WinRust distribution. It contains PecoFence, the small version-specific compatibility component (`rust-explorer.exe`), and setup/rollback scripts. The component is essential: stock WinRust alone cannot prevent duplicate icons or restore them reliably when fences disappear.
 
+### Choose an edition
+
+- **[Installer (EXE)](https://github.com/Jasper0324/PecoFence-WinRust/releases/download/v0.5.7-winrust-0.9.1-r2/PecoFence-WinRust-v0.5.7-winrust-0.9.1-r2-x64-setup.exe)** — recommended if you want a standard Windows installation. Verify `SHA256SUMS-installer.txt`, run the setup wizard, choose a new empty directory (default: `%LOCALAPPDATA%\Programs\PecoFence-WinRust`), and optionally create a desktop shortcut. The wizard registers the application in Windows Installed apps and creates Start menu shortcuts. It does not install WinRust or replace its shell automatically.
+- **Portable ZIP** (link above) — extract to a permanent directory; no Windows installation entry.
+
+Both editions use the same compatible PecoFence and desktop bridge, with local configuration in `Enhanced/config/`. Exit any other PecoFence copy and disconnect/unregister its own bridge/menu before switching editions. Back up your layout; migration is not automatic.
+
+**Installer edition:** after the wizard, choose “Open the compatibility setup”, or open **PecoFence-WinRust → Configure WinRust compatibility** in Start. Follow steps 3–5 below (the installer already completed step 2's extraction). Use the Start menu or optional desktop shortcut to reopen settings after connecting.
+
+**Uninstall the installer edition:** run the compatibility setup first; choose 6 to disconnect, exit PecoFence, choose 8 if the menu was registered, and choose 7 to restore the stock desktop if you no longer need the patch. Reboot after restoring. Then open Windows Settings → Apps → Installed apps → PecoFence-WinRust → Uninstall. Configuration and user files are retained; the uninstaller will refuse while this copy is still running or has its own active bridge/menu. The installer itself never modifies the WinRust shell without explicit approval in the separate compatibility tool.
+
 ### Installation (no compiler required)
 
 1. Download `WinRust.exe` from the [official v0.9.1 release](https://github.com/HuhDept/WinRust/releases/tag/v0.9.1), install WinRust with its replacement desktop (not native Windows desktop mode), and confirm v0.9.1 is installed. Requires Windows 11 x64, default installation paths and WebView2 Runtime.

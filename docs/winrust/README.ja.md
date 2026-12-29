@@ -14,6 +14,17 @@
 
 **[公式 WinRust v0.9.1](https://github.com/HuhDept/WinRust/releases/tag/v0.9.1) を別途インストールしてください。** WinRust 本体やインストーラーは同梱しません。PecoFence、バージョン専用の必要なデスクトップ互換コンポーネント（`rust-explorer.exe`）、導入・復元スクリプトのみです。アイコン重複の防止とフェンス終了時のアイコン復元には、このコンポーネントが必要です。
 
+### エディションの選択
+
+- **[インストーラー EXE](https://github.com/Jasper0324/PecoFence-WinRust/releases/download/v0.5.7-winrust-0.9.1-r2/PecoFence-WinRust-v0.5.7-winrust-0.9.1-r2-x64-setup.exe)**：通常の Windows インストールを希望する場合におすすめです。`SHA256SUMS-installer.txt` を確認し、ウィザードで新しい空のフォルダー（既定は `%LOCALAPPDATA%\Programs\PecoFence-WinRust`）を選択します。デスクトップショートカットは任意です。インストール済みアプリに登録し、スタートメニューにショートカットを作成します。WinRust 本体やシェルの置き換えは自動で行いません。
+- **ポータブル ZIP**（上記リンク）：恒久的なフォルダーに展開するだけで、Windows アプリ一覧への登録はありません。
+
+両版の機能は同じです。設定はそれぞれの `Enhanced/config/` に保存されます。切り替え前にレイアウトをバックアップし、旧版 PecoFence を終了して互換連携とメニュー登録を解除してください。設定は自動移行しません。
+
+**インストーラー版：** ウィザード終了時に互換性の設定を開くか、スタートメニュー **PecoFence-WinRust → WinRust 互換性の設定** から起動し、以下の手順 3～5 を実行します（展開はウィザードで完了しています）。連携後はスタートメニューまたはデスクトップのショートカットから設定を開けます。
+
+**アンインストール：** 互換性の設定で 6 を選択して連携解除し、PecoFence を通常終了、メニュー登録済みなら 8 を選択します。パッチ不要の場合は 7 で公式 WinRust を復元し再起動してください。その後、Windows 設定 → アプリ → インストール済みアプリ → PecoFence-WinRust → アンインストールを実行します。実行中、または自身の連携やメニューが残っている場合は拒否します。設定とユーザーファイルは保持し、WinRust シェルは勝手に上書きしません。
+
 ### インストール手順（ビルド不要）
 
 1. [公式 WinRust v0.9.1 リリース](https://github.com/HuhDept/WinRust/releases/tag/v0.9.1) から `WinRust.exe` を取得し、WinRust の置き換えデスクトップを有効にして導入します（Windows 標準デスクトップモードではありません）。Windows 11 x64、既定のインストール先、WebView2 Runtime が必要です。
