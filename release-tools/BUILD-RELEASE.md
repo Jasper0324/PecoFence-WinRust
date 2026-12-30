@@ -12,7 +12,7 @@ The installer is opt-in: the user selects an action, reviews administrator appro
 
 The separately downloadable installer uses the same verified r3 public binaries, with current multilingual documentation. It is a per-user Inno Setup installation with its own product identity, Start menu shortcuts and a Windows Installed apps entry. It intentionally retains the isolated portable-style configuration (`Enhanced/config/`) so the WinRust bridge can use the same safe layout. The installer does not install WinRust, start a competing instance silently, or change the desktop shell without a separate user-confirmed action.
 
-Obtain the exact published r3 ZIP and the official pinned Inno Setup 7.1.0 compiler from packaging/inno/toolchain.json. Verify the compiler hash, then run:
+Obtain the exact published r4 ZIP and the official pinned Inno Setup 7.1.0 compiler from packaging/inno/toolchain.json. Verify the compiler hash, then run:
 
 ~~~powershell
 .\release-tools\Build-Installer.ps1 -PortableZip PATH_TO_R2_ZIP -Iscc PATH_TO_ISCC_EXE -OutputDir OUTPUT_DIRECTORY

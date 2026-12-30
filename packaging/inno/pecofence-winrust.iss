@@ -10,7 +10,7 @@
 #endif
 #define ProductId "Jasper0324.PecoFence-WinRust"
 #define ProductName "PecoFence-WinRust"
-#define FileBase "PecoFence-WinRust-v0.5.7-winrust-0.9.1-r3-x64-setup"
+#define FileBase "PecoFence-WinRust-v0.5.7-winrust-0.9.1-r4-x64-setup"
 #ifdef TestIdentity
   #define ProductId "Jasper0324.PecoFence-WinRust.Test." + TestIdentity
   #define ProductName "PecoFence-WinRust Test " + TestIdentity
@@ -20,8 +20,8 @@
 [Setup]
 AppId={#ProductId}
 AppName={#ProductName}
-AppVersion=0.5.7-winrust-0.9.1-r3
-VersionInfoVersion=0.5.7.3
+AppVersion=0.5.7-winrust-0.9.1-r4
+VersionInfoVersion=0.5.7.4
 AppPublisher=PecoFence-WinRust contributors (original author: DayuanJiang)
 AppPublisherURL=https://github.com/Jasper0324/PecoFence-WinRust
 AppSupportURL=https://github.com/Jasper0324/PecoFence-WinRust/issues
