@@ -8,15 +8,41 @@ English | [简体中文](docs/winrust/README.zh-CN.md) | [繁體中文](docs/win
 >
 > This independent derivative is based on PecoFence v0.5.7 under Apache-2.0. The companion patch targets [WinRust](https://github.com/HuhDept/WinRust) v0.9.1; credit to HuhDept, Lemxy and the WinRust contributors. This is not an official product, release, endorsement or code-signing identity of either upstream project.
 
+**[Windows x64 · EXE](https://github.com/Jasper0324/PecoFence-WinRust/releases/download/v0.5.7-winrust-0.9.1-r3/PecoFence-WinRust-v0.5.7-winrust-0.9.1-r3-x64-setup.exe)** · [ZIP](https://github.com/Jasper0324/PecoFence-WinRust/releases/download/v0.5.7-winrust-0.9.1-r3/PecoFence-WinRust-v0.5.7-winrust-0.9.1-r3-x64.zip) · [SHA-256](https://github.com/Jasper0324/PecoFence-WinRust/releases/download/v0.5.7-winrust-0.9.1-r3/SHA256SUMS.txt)
+
+## Changes from official PecoFence v0.5.7
+
+**Desktop organizer for the WinRust replacement desktop.** Group files and shortcuts into fences while WinRust continues to draw the desktop, show loose icons and handle the desktop menu.
+
+- **Desktop host.** This edition finds the `rs-desktop` window owned by `rust-explorer.exe`. It leaves global icon visibility to WinRust. The optional right-click command creates a PecoFence group.
+- **Duplicate icons.** The bridge hides a desktop copy only while its ordinary fence is visible, responsive and uniquely identifiable. Exit PecoFence and the icon returns. Multiple layouts, grouped tabs and repeated titles can leave duplicates visible.
+- **Docking.** A top-edge fence can reverse direction while opening or retracting as the pointer crosses the title. Grid snapping already exists upstream. This build adjusts resizing and hit testing at the edges.
+- **Appearance.** Choose a separate title font, a title bar color, system accent tint and collapsed title shading. Hide the count while keeping the arrow. Glass highlights and wallpaper handling have also changed.
+- **Installation.** The named `winrust-enhanced` instance uses its own local profile. On first launch r3 leaves loose icons visible, hides the duplicate Desktop fence and disables upstream update checks. Existing profiles keep their settings.
+
+**WinRust author** [Lemxy](https://github.com/Lemxy) · [HuhDept/WinRust](https://github.com/HuhDept/WinRust) · maintainers and contributors credited in the upstream project.
+
 ## Download & install
 
-**[Download PecoFence-WinRust for Windows x64](https://github.com/Jasper0324/PecoFence-WinRust/releases/download/v0.5.7-winrust-0.9.1-r2/PecoFence-WinRust-v0.5.7-winrust-0.9.1-r2-x64.zip)** · [Release notes and SHA-256](https://github.com/Jasper0324/PecoFence-WinRust/releases/tag/v0.5.7-winrust-0.9.1-r2)
+Install **topbar** first, then **rust-explorer** in the official WinRust installer. Installing the file manager alone does not switch desktops.
+
+**[Download PecoFence-WinRust for Windows x64](https://github.com/Jasper0324/PecoFence-WinRust/releases/download/v0.5.7-winrust-0.9.1-r3/PecoFence-WinRust-v0.5.7-winrust-0.9.1-r3-x64.zip)** · [Release notes and SHA-256](https://github.com/Jasper0324/PecoFence-WinRust/releases/tag/v0.5.7-winrust-0.9.1-r3)
 
 **Requires [official WinRust v0.9.1](https://github.com/HuhDept/WinRust/releases/tag/v0.9.1) installed separately.** This download is not a WinRust distribution. It contains PecoFence, the small version-specific compatibility component (`rust-explorer.exe`), and setup/rollback scripts. The component is essential: stock WinRust alone cannot prevent duplicate icons or restore them reliably when fences disappear.
 
+**Check before installing the bridge.** In WinRust enable Replace Explorer and turn off Native Desktop. Sign out and back in. Option **1** should show `ReplaceExplorer=True`, `NativeDesktop=False` and `official v0.9.1`. Stop for an unknown build. The package is unsigned. Verify the chosen download in PowerShell and compare the entire hash with the release checksum.
+
+~~~powershell
+Get-FileHash -Path '.\PecoFence-WinRust-v0.5.7-winrust-0.9.1-r3-x64*' -Algorithm SHA256 | Format-List Path,Hash
+~~~
+
+If Windows blocks scripts, first verify the hash and review the scripts. Follow the PowerShell policy for your device. Do not change the system-wide execution policy.
+
+New r3 profiles already use the required icon settings. Verify them on first launch. Use one ordinary layout and a unique fence name for the first test.
+
 ### Choose an edition
 
-- **[Installer (EXE)](https://github.com/Jasper0324/PecoFence-WinRust/releases/download/v0.5.7-winrust-0.9.1-r2/PecoFence-WinRust-v0.5.7-winrust-0.9.1-r2-x64-setup.exe)** — recommended if you want a standard Windows installation. Verify `SHA256SUMS-installer.txt`, run the setup wizard, choose a new empty directory (default: `%LOCALAPPDATA%\Programs\PecoFence-WinRust`), and optionally create a desktop shortcut. The wizard registers the application in Windows Installed apps and creates Start menu shortcuts. It does not install WinRust or replace its shell automatically.
+- **[Installer (EXE)](https://github.com/Jasper0324/PecoFence-WinRust/releases/download/v0.5.7-winrust-0.9.1-r3/PecoFence-WinRust-v0.5.7-winrust-0.9.1-r3-x64-setup.exe)** — recommended if you want a standard Windows installation. Verify `SHA256SUMS.txt`, run the setup wizard, choose a new empty directory (default: `%LOCALAPPDATA%\Programs\PecoFence-WinRust`), and optionally create a desktop shortcut. The wizard registers the application in Windows Installed apps and creates Start menu shortcuts. It does not install WinRust or replace its shell automatically.
 - **Portable ZIP** (link above) — extract to a permanent directory; no Windows installation entry.
 
 Both editions use the same compatible PecoFence and desktop bridge, with local configuration in `Enhanced/config/`. Exit any other PecoFence copy and disconnect/unregister its own bridge/menu before switching editions. Back up your layout; migration is not automatic.
@@ -46,23 +72,6 @@ Both editions use the same compatible PecoFence and desktop bridge, with local c
 In setup choose **6 — Disconnect**, exit PecoFence, then **8** if the optional menu was registered. Choose **7 — Restore original WinRust**, confirm, and reboot. If the installer reports an unknown version/hash, stop; it deliberately refuses to touch other builds. With the bridge connected, exiting PecoFence should restore ordinary desktop icons. Do not delete desktop files to resolve duplicates.
 
 [Full quick-start guide](release-tools/QUICK-START.md) · [Build from source](docs/winrust/BUILD.md)
-
-The unsigned compatibility component affects the Windows shell. Save work and review the source before installing; future WinRust updates require a new matching patch. The package is tested on an existing Windows 11 setup and in an isolated swap/restore fixture, not every clean-install configuration.
-
-## Why this project exists
-
-Replacing the Windows desktop shell with WinRust changes the desktop icon host. An unmodified PecoFence may be unable to attach its fences correctly. This edition aims to keep the WinRust replacement desktop active, rather than requiring the Windows Explorer desktop to return.
-
-**Both parts are required:** this modified PecoFence source and the companion WinRust desktop patch. Building PecoFence alone does not fix duplicate desktop icons in an unmodified WinRust shell.
-
-## What is included
-
-- WinRust-aware desktop anchoring and optional integration with its native desktop context menu.
-- Improved roll-up and hover expansion, top-edge docking, and resize snapping to icon-cell dimensions.
-- Separate title and item typography, customizable colors and sizes, an item-count visibility switch, opacity controls and system accent support.
-- Adjustable darkened collapsed title areas and enhanced Liquid Glass styling, including live wallpaper support on compatible setups.
-- Companion WinRust desktop patch: hide only icons claimed by live, visible, responsive ordinary fences; restore ordinary icons when fences exit or cannot be verified. Strict desktop layout prevents icon overlap.
-- No deletion of the underlying desktop files, and no unrelated Oxid customization.
 
 ## Build and use
 

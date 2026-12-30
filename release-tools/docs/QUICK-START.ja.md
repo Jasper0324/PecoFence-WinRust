@@ -4,15 +4,41 @@
 
 原作者：[DayuanJiang](https://github.com/DayuanJiang) 氏と [PecoFence](https://github.com/DayuanJiang/PecoFence) の貢献者。WinRust は [HuhDept](https://github.com/HuhDept/WinRust)、Lemxy と貢献者によるものです。PecoFence v0.5.7 と WinRust v0.9.1 を基にした非公式改変版です。
 
+**[Windows x64 · EXE](https://github.com/Jasper0324/PecoFence-WinRust/releases/download/v0.5.7-winrust-0.9.1-r3/PecoFence-WinRust-v0.5.7-winrust-0.9.1-r3-x64-setup.exe)** · [ZIP](https://github.com/Jasper0324/PecoFence-WinRust/releases/download/v0.5.7-winrust-0.9.1-r3/PecoFence-WinRust-v0.5.7-winrust-0.9.1-r3-x64.zip) · [SHA-256](https://github.com/Jasper0324/PecoFence-WinRust/releases/download/v0.5.7-winrust-0.9.1-r3/SHA256SUMS.txt)
+
+## 公式 PecoFence v0.5.7 からの変更点
+
+**WinRust のデスクトップ置き換えモード向けに調整した整理ツールです。** ファイルやショートカットをフェンスにまとめ、壁紙、未分類のアイコン、デスクトップメニューは引き続き WinRust が管理します。
+
+- **デスクトップとの連携**　`rust-explorer.exe` が作成した `rs-desktop` ウィンドウを認識します。アイコン全体の表示は WinRust に任せ、右クリックメニューにフェンス作成コマンドを追加できます。
+- **重複表示の抑制**　同名のフェンスがなく、通常のフェンスが表示されて応答している間だけ、対応するデスクトップアイコンを隠します。終了すると元に戻ります。複数のレイアウト、グループ化したタブ、同名のフェンスでは重複が残ることがあります。
+- **画面上端への固定**　ポインターの動きに合わせて展開と折りたたみを途中で反転できます。既存のグリッド吸着に加え、端でのサイズ変更とマウスの判定範囲を調整しました。
+- **外観**　タイトル専用のフォントと背景色、システムのアクセントカラー、折りたたみ時の暗さを設定できます。矢印を残して件数だけを隠せます。ガラスの光沢とライブ壁紙の処理も調整しました。
+- **設定の分離**　専用の `winrust-enhanced` インスタンスとローカル設定を使います。r3 の初期設定では未分類アイコンを表示し、重複する「デスクトップ」フェンスと上流版の更新確認を無効にします。既存の設定は維持されます。
+
+**WinRust 原作者** [Lemxy](https://github.com/Lemxy) · [HuhDept/WinRust 公式リポジトリ](https://github.com/HuhDept/WinRust) · メンテナーと貢献者の皆様にも感謝します。
+
 ## ダウンロードとインストール
 
-**[PecoFence-WinRust Windows x64 ポータブル版](https://github.com/Jasper0324/PecoFence-WinRust/releases/download/v0.5.7-winrust-0.9.1-r2/PecoFence-WinRust-v0.5.7-winrust-0.9.1-r2-x64.zip)** · [リリースノートと SHA-256](https://github.com/Jasper0324/PecoFence-WinRust/releases/tag/v0.5.7-winrust-0.9.1-r2)
+公式 WinRust インストーラーで **topbar**、続いて **rust-explorer** を導入します。ファイルマネージャー単体ではデスクトップは切り替わりません。
+
+**[PecoFence-WinRust Windows x64 ポータブル版](https://github.com/Jasper0324/PecoFence-WinRust/releases/download/v0.5.7-winrust-0.9.1-r3/PecoFence-WinRust-v0.5.7-winrust-0.9.1-r3-x64.zip)** · [リリースノートと SHA-256](https://github.com/Jasper0324/PecoFence-WinRust/releases/tag/v0.5.7-winrust-0.9.1-r3)
 
 **[公式 WinRust v0.9.1](https://github.com/HuhDept/WinRust/releases/tag/v0.9.1) を別途インストールしてください。** WinRust 本体やインストーラーは同梱しません。PecoFence、バージョン専用の必要なデスクトップ互換コンポーネント（`rust-explorer.exe`）、導入・復元スクリプトのみです。アイコン重複の防止とフェンス終了時のアイコン復元には、このコンポーネントが必要です。
 
+**導入前にデスクトップモードを確認してください。** WinRust で Replace Explorer を有効、Native Desktop を無効にしてサインインし直します。**1** で `ReplaceExplorer=True`、`NativeDesktop=False`、`official v0.9.1` を確認します。不明なビルドでは中止してください。インストーラーは未署名です。PowerShell でダウンロードしたファイルのハッシュを計算し、リリースの検証ファイルと照合してください。
+
+~~~powershell
+Get-FileHash -Path '.\PecoFence-WinRust-v0.5.7-winrust-0.9.1-r3-x64*' -Algorithm SHA256 | Format-List Path,Hash
+~~~
+
+Windows がスクリプトをブロックした場合はハッシュと内容を確認し、端末の PowerShell 実行ポリシーに従ってください。システム全体の設定変更は不要です。
+
+r3 の初回起動時は必要なアイコン設定が適用済みです。設定を確認してください。 最初のテストでは単一レイアウトで名前が重複しない通常のフェンスを使ってください。
+
 ### エディションの選択
 
-- **[インストーラー EXE](https://github.com/Jasper0324/PecoFence-WinRust/releases/download/v0.5.7-winrust-0.9.1-r2/PecoFence-WinRust-v0.5.7-winrust-0.9.1-r2-x64-setup.exe)**：通常の Windows インストールを希望する場合におすすめです。`SHA256SUMS-installer.txt` を確認し、ウィザードで新しい空のフォルダー（既定は `%LOCALAPPDATA%\Programs\PecoFence-WinRust`）を選択します。デスクトップショートカットは任意です。インストール済みアプリに登録し、スタートメニューにショートカットを作成します。WinRust 本体やシェルの置き換えは自動で行いません。
+- **[インストーラー EXE](https://github.com/Jasper0324/PecoFence-WinRust/releases/download/v0.5.7-winrust-0.9.1-r3/PecoFence-WinRust-v0.5.7-winrust-0.9.1-r3-x64-setup.exe)**：通常の Windows インストールを希望する場合におすすめです。`SHA256SUMS.txt` を確認し、ウィザードで新しい空のフォルダー（既定は `%LOCALAPPDATA%\Programs\PecoFence-WinRust`）を選択します。デスクトップショートカットは任意です。インストール済みアプリに登録し、スタートメニューにショートカットを作成します。WinRust 本体やシェルの置き換えは自動で行いません。
 - **ポータブル ZIP**（上記リンク）：恒久的なフォルダーに展開するだけで、Windows アプリ一覧への登録はありません。
 
 両版の機能は同じです。設定はそれぞれの `Enhanced/config/` に保存されます。切り替え前にレイアウトをバックアップし、旧版 PecoFence を終了して互換連携とメニュー登録を解除してください。設定は自動移行しません。
@@ -41,8 +67,6 @@
 
 Setup の **6 — Disconnect** で連携を解除し、PecoFence を通常終了します。メニュー登録済みの場合は **8** を選択し、**7 — Restore** で公式 WinRust コンポーネントを復元して再起動します。バージョンやハッシュが一致しない場合は中止してください。正常に連携されている場合、PecoFence 終了時に通常のデスクトップアイコンが戻ります。重複を解消するためにデスクトップファイルを削除しないでください。
 
-
-互換コンポーネントは公式署名がなく、デスクトップシェルに変更を加えます。作業を保存し、ソースを確認してから導入してください。WinRust 更新時には対応パッチが必要です。実際の Windows 11 と隔離環境での置換・復元テストは実施済みですが、すべての新規導入環境では未検証です。
 
 ## コマンドラインによる代替手順
 

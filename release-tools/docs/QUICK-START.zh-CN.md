@@ -4,15 +4,41 @@
 
 原作者：[DayuanJiang](https://github.com/DayuanJiang) 及 [PecoFence](https://github.com/DayuanJiang/PecoFence) 贡献者；WinRust 原作者 [HuhDept](https://github.com/HuhDept/WinRust)、Lemxy 及贡献者。基于 PecoFence v0.5.7 与 WinRust v0.9.1 的非官方改版。
 
+**[Windows x64 · EXE](https://github.com/Jasper0324/PecoFence-WinRust/releases/download/v0.5.7-winrust-0.9.1-r3/PecoFence-WinRust-v0.5.7-winrust-0.9.1-r3-x64-setup.exe)** · [ZIP](https://github.com/Jasper0324/PecoFence-WinRust/releases/download/v0.5.7-winrust-0.9.1-r3/PecoFence-WinRust-v0.5.7-winrust-0.9.1-r3-x64.zip) · [SHA-256](https://github.com/Jasper0324/PecoFence-WinRust/releases/download/v0.5.7-winrust-0.9.1-r3/SHA256SUMS.txt)
+
+## 与官方 PecoFence v0.5.7 相比改了什么
+
+**这是为 WinRust 替换桌面模式改造的桌面整理工具。** 文件和快捷方式可以放进围栏，桌面背景、散落图标和桌面菜单继续由 WinRust 管理。
+
+- **桌面接入**　识别 `rust-explorer.exe` 创建的 `rs-desktop` 窗口。全局图标显隐交给 WinRust，可在桌面右键菜单添加新建围栏入口。
+- **图标去重**　只有普通围栏可见、响应正常且标题唯一时，兼容组件才隐藏对应的桌面图标。退出 PecoFence 后图标恢复。多布局、分组标签或重名围栏可能仍显示重复图标。
+- **顶部停靠**　鼠标快速移入移出时，顶部围栏可以在展开和收起途中反向切换。原版已有网格吸附，本版调整了边缘缩放和鼠标命中范围。
+- **外观**　标题可单独选字体和背景色，支持系统强调色、收起时的标题变暗强度，以及只隐藏数量、保留箭头。调整了液态玻璃高光和动态壁纸处理。
+- **安装与配置**　使用独立的 `winrust-enhanced` 实例和本地配置。r3 新配置默认显示散落图标、隐藏重复的“桌面”围栏，并关闭上游更新检查。已有配置保持原设置。
+
+**WinRust 原作者** [Lemxy](https://github.com/Lemxy) · [HuhDept/WinRust 原仓库](https://github.com/HuhDept/WinRust) · 感谢维护者及贡献者。
+
 ## 下载与安装
 
-**[下载 PecoFence-WinRust Windows x64 便携包](https://github.com/Jasper0324/PecoFence-WinRust/releases/download/v0.5.7-winrust-0.9.1-r2/PecoFence-WinRust-v0.5.7-winrust-0.9.1-r2-x64.zip)** · [发行说明及 SHA-256](https://github.com/Jasper0324/PecoFence-WinRust/releases/tag/v0.5.7-winrust-0.9.1-r2)
+在 WinRust 官方安装器中先安装 **topbar**，再安装 **rust-explorer**。仅安装独立文件管理器无法接管桌面。
+
+**[下载 PecoFence-WinRust Windows x64 便携包](https://github.com/Jasper0324/PecoFence-WinRust/releases/download/v0.5.7-winrust-0.9.1-r3/PecoFence-WinRust-v0.5.7-winrust-0.9.1-r3-x64.zip)** · [发行说明及 SHA-256](https://github.com/Jasper0324/PecoFence-WinRust/releases/tag/v0.5.7-winrust-0.9.1-r3)
 
 **需自行安装 [官方 WinRust v0.9.1](https://github.com/HuhDept/WinRust/releases/tag/v0.9.1)。** 本包不包含 WinRust 安装包或整套 WinRust，仅包含 PecoFence、必需的版本专用桌面兼容组件（`rust-explorer.exe`）及安装、回滚脚本。该组件负责解决重复图标和围栏退出后的图标恢复问题，不能省略。
 
+**安装兼容组件前先检查桌面模式。** 在 WinRust 启用“替换资源管理器”（Replace Explorer），关闭“原生桌面”（Native Desktop），注销后重新登录。选 **1** 应看到 `ReplaceExplorer=True`、`NativeDesktop=False` 和 `official v0.9.1`。遇到未知版本请停止。安装包未签名，请在 PowerShell 里计算下载文件的哈希，与发行页校验文件逐位核对。
+
+~~~powershell
+Get-FileHash -Path '.\PecoFence-WinRust-v0.5.7-winrust-0.9.1-r3-x64*' -Algorithm SHA256 | Format-List Path,Hash
+~~~
+
+如果 Windows 阻止脚本，请先校验哈希并审阅脚本，遵循设备的 PowerShell 执行策略。无需更改系统级策略。
+
+r3 首次启动已默认使用所需的图标设置，确认即可。 首次测试请使用单一布局和名称唯一的普通围栏。
+
 ### 选择版本
 
-- **[安装版 EXE](https://github.com/Jasper0324/PecoFence-WinRust/releases/download/v0.5.7-winrust-0.9.1-r2/PecoFence-WinRust-v0.5.7-winrust-0.9.1-r2-x64-setup.exe)**：推荐喜欢标准安装方式的用户。核对 `SHA256SUMS-installer.txt`，运行安装向导，选择新的空目录（默认 `%LOCALAPPDATA%\Programs\PecoFence-WinRust`），可选桌面快捷方式。自动注册到 Windows 已安装的应用并创建开始菜单快捷方式。不会自动安装 WinRust 或替换其桌面外壳。
+- **[安装版 EXE](https://github.com/Jasper0324/PecoFence-WinRust/releases/download/v0.5.7-winrust-0.9.1-r3/PecoFence-WinRust-v0.5.7-winrust-0.9.1-r3-x64-setup.exe)**：推荐喜欢标准安装方式的用户。核对 `SHA256SUMS.txt`，运行安装向导，选择新的空目录（默认 `%LOCALAPPDATA%\Programs\PecoFence-WinRust`），可选桌面快捷方式。自动注册到 Windows 已安装的应用并创建开始菜单快捷方式。不会自动安装 WinRust 或替换其桌面外壳。
 - **便携版 ZIP**（上方链接）：解压到长期保留的目录即可，不注册到 Windows 应用列表。
 
 两个版本功能一致，配置均保存在各自的 `Enhanced/config/`。切换版本前请备份布局，退出旧 PecoFence，并解除旧版的桥接与菜单关联；配置不会自动迁移。
@@ -41,8 +67,6 @@
 
 在 Setup 选 **6 断开关联**，正常退出 PecoFence；如注册过右键菜单选 **8**，再选 **7 恢复原版 WinRust 组件**并重启。版本或哈希不匹配时请停止，脚本不会覆盖不支持的版本。已正确关联时，退出 PecoFence 应恢复普通桌面图标。不要为解决重复图标而删除桌面文件。
 
-
-此兼容组件未经官方签名，涉及桌面外壳替换，操作前请保存工作并审阅源码。未来 WinRust 更新需要对应的新补丁；已在实际 Windows 11 环境及隔离安装/回滚测试中验证，尚未覆盖所有全新安装环境。
 
 ## 命令行备用方式
 

@@ -33,7 +33,7 @@ Follow the [WinRust companion guide](../../compatibility/winrust-v0.9.1/README.m
 
 ## 3. Configure and optionally register the menu
 
-Once the portable PecoFence has created config/config.json, create the bridge marker pointing to that actual absolute path (see companion guide). The normal configuration retains native icons and suppresses the inbox's duplicated desktop icon view; qualified, live fences alone claim native desktop icons. Optional menu integration requires the Enhanced/ and menu-integration/ directories beside one another. Use the script's Register action to add its right-click item, and Unregister to roll it back. No third-party installer is supplied.
+Once the portable PecoFence has created config/config.json, create the bridge marker pointing to that actual absolute path (see companion guide). The normal configuration retains native icons and suppresses the inbox's duplicated desktop icon view; qualified, live fences alone claim native desktop icons. Optional menu integration requires the Enhanced/ and menu-integration/ directories beside one another. Use the script's Register action to add its right-click item, and Unregister to roll it back. The Windows installer and portable ZIP are available under Releases.
 
 ## 4. Test and rollback
 
