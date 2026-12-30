@@ -36,7 +36,7 @@
 Get-FileHash -Path '.\PecoFence-WinRust-v0.5.7-winrust-0.9.1-r3-x64*' -Algorithm SHA256 | Format-List Path,Hash
 ~~~
 
-如果 Windows 阻止脚本，请先校验哈希并审阅脚本，遵循设备的 PowerShell 执行策略。无需更改系统级策略。
+设置工具仅在本次 PowerShell 进程中使用 RemoteSigned。若下载的 ZIP 被阻止，核验并审阅后可在 ZIP 属性中选择“解除锁定”，再重新解压。受管设备请遵循组织策略。
 
 r3 首次启动已默认使用所需的图标设置，确认即可。 首次测试请使用单一布局和名称唯一的普通围栏。
 

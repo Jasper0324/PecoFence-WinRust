@@ -32,7 +32,7 @@
 Get-FileHash -Path '.\PecoFence-WinRust-v0.5.7-winrust-0.9.1-r3-x64*' -Algorithm SHA256 | Format-List Path,Hash
 ~~~
 
-若 Windows 阻擋指令碼，請先核對雜湊並檢閱指令碼，遵守裝置的 PowerShell 執行原則。無須更改全系統原則。
+設定工具僅在本次 PowerShell 處理程序使用 RemoteSigned。若下載的 ZIP 遭封鎖，核對並檢閱後可在 ZIP 內容中選擇「解除封鎖」，再重新解壓縮。受管理的裝置請遵循組織原則。
 
 r3 首次啟動已套用所需的圖示設定，確認即可。 首次測試請使用單一配置及名稱唯一的一般圍欄。
 

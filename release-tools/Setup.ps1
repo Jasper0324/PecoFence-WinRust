@@ -8,7 +8,7 @@ if (!(Test-Path -LiteralPath (Join-Path $package 'release-manifest.json'))) {
 function Invoke-AdminBridge([ValidateSet('Install','Restore')][string]$Action) {
     # Elevation is visible and occurs only after the user chooses install/restore.
     $hostExe=Join-Path $env:SystemRoot 'System32\WindowsPowerShell\v1.0\powershell.exe'
-    $arguments="-NoProfile -NoExit -File ""$bridge"" -Action $Action -Confirm"
+    $arguments="-NoProfile -NoExit -ExecutionPolicy RemoteSigned -File ""$bridge"" -Action $Action -Confirm"
     Start-Process -FilePath $hostExe -ArgumentList $arguments -Verb RunAs -Wait
 }
 while ($true) {

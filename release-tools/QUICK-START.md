@@ -32,7 +32,7 @@ Install **topbar** first, then **rust-explorer** in the official WinRust install
 Get-FileHash -Path '.\PecoFence-WinRust-v0.5.7-winrust-0.9.1-r3-x64*' -Algorithm SHA256 | Format-List Path,Hash
 ~~~
 
-If Windows blocks scripts, first verify the hash and review the scripts. Follow the PowerShell policy for your device. Do not change the system-wide execution policy.
+Setup uses RemoteSigned only for its PowerShell processes. If a downloaded ZIP is blocked, verify and review it before using Properties → Unblock on the ZIP, then extract again. Respect managed-device policy.
 
 New r3 profiles already use the required icon settings. Verify them on first launch. Use one ordinary layout and a unique fence name for the first test.
 
