@@ -2,6 +2,13 @@
 
 [English](../../README.md) | [简体中文](README.zh-CN.md) | 繁體中文 | [日本語](README.ja.md)
 
+> **原作者與致謝**
+>
+> - **PecoFence v0.5.7** · 原作者 [DayuanJiang](https://github.com/DayuanJiang) · [DayuanJiang/PecoFence](https://github.com/DayuanJiang/PecoFence)
+> - **WinRust v0.9.1** · 原作者 [Lemxy](https://github.com/Lemxy) · [HuhDept/WinRust](https://github.com/HuhDept/WinRust)
+>
+> 感謝 DayuanJiang、Lemxy、HuhDept 團隊及兩個專案的所有貢獻者。本專案為獨立維護的非官方相容版本。
+
 在 WinRust 桌面上用圍欄整理檔案與捷徑。未分類的圖示仍由 WinRust 顯示。
 
 ## 下載與安裝

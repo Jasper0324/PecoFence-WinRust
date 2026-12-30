@@ -2,6 +2,13 @@
 
 [English](../QUICK-START.md) | 简体中文 | [繁體中文](QUICK-START.zh-TW.md) | [日本語](QUICK-START.ja.md)
 
+> **原作者与致谢**
+>
+> - **PecoFence v0.5.7** · 原作者 [DayuanJiang](https://github.com/DayuanJiang) · [DayuanJiang/PecoFence](https://github.com/DayuanJiang/PecoFence)
+> - **WinRust v0.9.1** · 原作者 [Lemxy](https://github.com/Lemxy) · [HuhDept/WinRust](https://github.com/HuhDept/WinRust)
+>
+> 感谢 DayuanJiang、Lemxy、HuhDept 团队以及两个项目的所有贡献者。本项目为独立维护的非官方适配版。
+
 在 WinRust 桌面上用围栏整理文件和快捷方式。未归类的图标仍由 WinRust 显示。
 
 ## 下载与安装

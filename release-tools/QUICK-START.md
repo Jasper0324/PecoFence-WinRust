@@ -2,6 +2,13 @@
 
 English | [简体中文](docs/QUICK-START.zh-CN.md) | [繁體中文](docs/QUICK-START.zh-TW.md) | [日本語](docs/QUICK-START.ja.md)
 
+> **Original authors and acknowledgments**
+>
+> - **PecoFence v0.5.7** · Original author [DayuanJiang](https://github.com/DayuanJiang) · [DayuanJiang/PecoFence](https://github.com/DayuanJiang/PecoFence)
+> - **WinRust v0.9.1** · Original author [Lemxy](https://github.com/Lemxy) · [HuhDept/WinRust](https://github.com/HuhDept/WinRust)
+>
+> Thanks to DayuanJiang, Lemxy, the HuhDept team and everyone who contributes to both projects. This independent adaptation is an unofficial release.
+
 Organize files and shortcuts in fences on the WinRust desktop. WinRust keeps showing ungrouped icons.
 
 ## Download & install
