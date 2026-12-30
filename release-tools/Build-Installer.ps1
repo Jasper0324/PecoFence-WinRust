@@ -8,7 +8,7 @@ param(
 )
 $ErrorActionPreference='Stop'
 $repo=Split-Path -Parent $PSScriptRoot
-$zipHash='ae839179f69dac7b2ede70d4c17aa29dbda79e0eb5abb65a34055ead0f146d26'
+$zipHash='04d8e58aa8b8e668969931e468d87c19fc0d13bcaecee42abd18be1f9b27adda'
 if((Get-FileHash -LiteralPath $PortableZip -Algorithm SHA256).Hash -ine $zipHash){throw 'Expected the exact published r3 portable ZIP.'}
 $compilerVersion=& $Iscc --version
 if($LASTEXITCODE -ne 0 -or "$compilerVersion" -cne '7.1.0'){throw 'Expected Inno Setup 7.1.0 (see packaging/inno/toolchain.json).'}
@@ -26,7 +26,7 @@ foreach($line in Get-Content -LiteralPath $checksumPath){
  if((Get-FileHash -LiteralPath (Join-Path $payload $rel) -Algorithm SHA256).Hash -ine $hash){throw "Hash mismatch: $rel"}
  $allowed+=$rel
 }
-if($allowed.Count -ne 28){throw 'Unexpected r3 payload'}
+if($allowed.Count -ne 27){throw 'Unexpected r3 payload'}
 Copy-Item -LiteralPath (Join-Path $PSScriptRoot 'QUICK-START.md') -Destination (Join-Path $payload 'QUICK-START.md')
 foreach($lang in 'zh-CN','zh-TW','ja'){
  Copy-Item -LiteralPath (Join-Path $PSScriptRoot "docs\QUICK-START.$lang.md") -Destination (Join-Path $payload "docs\QUICK-START.$lang.md")
