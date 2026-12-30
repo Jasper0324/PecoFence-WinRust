@@ -13,6 +13,7 @@ Modified for unofficial WinRust compatibility on 2026-12-30. See the README and 
 - crates/app/src/app/tabs.rs
 - crates/app/src/app/tests.rs
 - crates/app/src/app/visuals.rs
+- crates/app/src/app/welcome.rs
 - crates/app/src/fence_window/api.rs
 - crates/app/src/fence_window/consts.rs
 - crates/app/src/fence_window/dock.rs

@@ -1469,7 +1469,14 @@ impl App {
             .then(shared_folder::share_folder)
             .flatten();
         let (store_asks, store_first) = store_asks.unzip();
-        let state = AppState::load(areas, args.portable);
+        let mut state = AppState::load(areas, args.portable);
+        if state.first_run && desktop::winrust_compat_requested() {
+            // WinRust owns the loose icons. Only ordinary fences claim a desktop item.
+            state.config.settings.hide_real_icons = false;
+            state.config.settings.hide_inbox_when_icons_shown = true;
+            // An upstream replacement would remove this edition's desktop integration.
+            state.config.settings.auto_check_updates = false;
+        }
         // Which file the settings came from: config.json, its .bak, a daily backup, or none
         // (a new configuration, after a first start or with every file unusable).
         let source = match &state.recovered_from {

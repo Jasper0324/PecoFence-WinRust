@@ -381,7 +381,7 @@ index 7a50fa1..77d220d 100644
  }
  
 diff --git a/crates/app/src/app/mod.rs b/crates/app/src/app/mod.rs
-index 836ecf2..56a5328 100644
+index 836ecf2..1ec502c 100644
 --- a/crates/app/src/app/mod.rs
 +++ b/crates/app/src/app/mod.rs
 @@ -1,3 +1,4 @@
@@ -389,7 +389,23 @@ index 836ecf2..56a5328 100644
  //! The application: owns state, fence windows, tray, watchers; drains the command queue.
  
  use crate::anchor::{self, AnchorCell, DesktopAnchor, ShowDesktopBehavior, ZMode};
-@@ -2956,6 +2957,7 @@ impl App {
+@@ -1468,7 +1469,14 @@ impl App {
+             .then(shared_folder::share_folder)
+             .flatten();
+         let (store_asks, store_first) = store_asks.unzip();
+-        let state = AppState::load(areas, args.portable);
++        let mut state = AppState::load(areas, args.portable);
++        if state.first_run && desktop::winrust_compat_requested() {
++            // WinRust owns the loose icons. Only ordinary fences claim a desktop item.
++            state.config.settings.hide_real_icons = false;
++            state.config.settings.hide_inbox_when_icons_shown = true;
++            // An upstream replacement would remove this edition's desktop integration.
++            state.config.settings.auto_check_updates = false;
++        }
+         // Which file the settings came from: config.json, its .bak, a daily backup, or none
+         // (a new configuration, after a first start or with every file unusable).
+         let source = match &state.recovered_from {
+@@ -2956,6 +2964,7 @@ impl App {
                  hide_count_and_chevron: std::cell::Cell::new(
                      state.config.settings.roll_up.hide_count_and_chevron,
                  ),
@@ -397,7 +413,7 @@ index 836ecf2..56a5328 100644
                  compact_rolled: std::cell::Cell::new(state.config.settings.roll_up.compact_rolled),
                  wheel_lines: std::cell::Cell::new(sysparams::wheel_scroll_lines()),
                  drag_beside: std::cell::RefCell::new(None),
-@@ -4468,6 +4470,7 @@ impl App {
+@@ -4468,6 +4477,7 @@ impl App {
                      })
                  };
                  let before = saved(&self.state);
@@ -405,7 +421,7 @@ index 836ecf2..56a5328 100644
                  let rect = self.dock_follows_drop(fence, rect);
                  let (rolled, expanded) = self
                      .fences
-@@ -4492,6 +4495,9 @@ impl App {
+@@ -4492,6 +4502,9 @@ impl App {
                  if self.docked_at(fence).is_some() || self.dock_edges.contains_key(&fence) {
                      self.arrange_strips();
                  }
@@ -416,7 +432,7 @@ index 836ecf2..56a5328 100644
              Command::ToolShownChanged => {
                  self.sync_light();
 diff --git a/crates/app/src/app/settings.rs b/crates/app/src/app/settings.rs
-index 2bbb6ba..9af77e7 100644
+index 2bbb6ba..b879222 100644
 --- a/crates/app/src/app/settings.rs
 +++ b/crates/app/src/app/settings.rs
 @@ -1,3 +1,4 @@
@@ -424,18 +440,19 @@ index 2bbb6ba..9af77e7 100644
  //! Settings host window + page protocol: state JSON, toasts, message handling, config adoption,
  //! import / export / restore, settings diff application.
  
-@@ -1739,6 +1740,10 @@ impl App {
+@@ -1739,6 +1740,11 @@ impl App {
      }
  
      fn apply_desktop_icons_hidden(&self, hidden: bool) -> bool {
 +        if desktop::winrust_compat_requested() {
-+            // Use WinRust's own desktop context menu for icon visibility in this mode.
-+            return false;
++            // Permit switching an existing profile to shown without toggling the
++            // Windows shell. WinRust handles visibility for the replacement desktop.
++            return !hidden;
 +        }
          let mut guard = self.anchor.borrow_mut();
          let Some(a) = guard.as_mut() else {
              return false;
-@@ -1897,6 +1902,7 @@ impl App {
+@@ -1897,6 +1903,7 @@ impl App {
              .behavior
              .hide_count_and_chevron
              .set(new.roll_up.hide_count_and_chevron);
@@ -443,7 +460,7 @@ index 2bbb6ba..9af77e7 100644
          // 闲置时的不透明度: every fence goes to the new strength at once (no redraw needed).
          self.ctx.behavior.idle_opacity.set(new.idle_opacity);
          if new.idle_opacity != old.idle_opacity {
-@@ -1910,6 +1916,7 @@ impl App {
+@@ -1910,6 +1917,7 @@ impl App {
              || new.label_color != old.label_color
              || new.roll_up.hide_inactive_scrollbar != old.roll_up.hide_inactive_scrollbar
              || new.roll_up.hide_count_and_chevron != old.roll_up.hide_count_and_chevron
@@ -451,7 +468,7 @@ index 2bbb6ba..9af77e7 100644
              || new.snapping.size_to_cells != old.snapping.size_to_cells;
          if chrome_changed {
              for w in self.fences.values() {
-@@ -1924,7 +1931,8 @@ impl App {
+@@ -1924,7 +1932,8 @@ impl App {
              .set(new.roll_up.compact_rolled);
          if new.roll_up.compact_rolled != old.roll_up.compact_rolled
              || (new.roll_up.compact_rolled
@@ -627,6 +644,25 @@ index 9176123..b12b51e 100644
          // Leaving Liquid Glass stops the draws that would otherwise release old textures.
          self.ctx.bitmaps.borrow_mut().prune_wallpapers();
          if style_changed {
+diff --git a/crates/app/src/app/welcome.rs b/crates/app/src/app/welcome.rs
+index 22329ff..2af4412 100644
+--- a/crates/app/src/app/welcome.rs
++++ b/crates/app/src/app/welcome.rs
+@@ -1,3 +1,4 @@
++// Modified for the unofficial PecoFence-WinRust compatibility edition (2026-12-30).
+ //! Notices in the corner (`crate::notice`, 30 s each) that show what PecoFence can do:
+ //! - the first start shows a few tips one after another (making, hiding and peeking at fences,
+ //!   tabs); 「下一条」 shows the next, the last one's button opens the online manual (also on
+@@ -912,6 +913,9 @@ impl App {
+     /// card is up or Windows takes no notifications (a full-screen program) it waits for the
+     /// next such moment. The card on screen leaves as soon as the icons are hidden.
+     pub(super) fn offer_icons_twice(&mut self, what: &'static str) {
++        if pecofence_platform::desktop::winrust_compat_requested() {
++            return;
++        }
+         if self.state.config.settings.hide_real_icons {
+             if let Some((notice, _)) = self.welcome.take_if(|(_, w)| *w == Welcome::IconsTwice) {
+                 tracing::info!(
 diff --git a/crates/app/src/fence_window/api.rs b/crates/app/src/fence_window/api.rs
 index 020c0c4..30623bd 100644
 --- a/crates/app/src/fence_window/api.rs

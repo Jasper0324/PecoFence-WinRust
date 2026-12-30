@@ -1741,8 +1741,9 @@ impl App {
 
     fn apply_desktop_icons_hidden(&self, hidden: bool) -> bool {
         if desktop::winrust_compat_requested() {
-            // Use WinRust's own desktop context menu for icon visibility in this mode.
-            return false;
+            // Permit switching an existing profile to shown without toggling the
+            // Windows shell. WinRust handles visibility for the replacement desktop.
+            return !hidden;
         }
         let mut guard = self.anchor.borrow_mut();
         let Some(a) = guard.as_mut() else {

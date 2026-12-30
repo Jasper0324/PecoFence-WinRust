@@ -1,3 +1,4 @@
+// Modified for the unofficial PecoFence-WinRust compatibility edition (2026-12-30).
 //! Notices in the corner (`crate::notice`, 30 s each) that show what PecoFence can do:
 //! - the first start shows a few tips one after another (making, hiding and peeking at fences,
 //!   tabs); 「下一条」 shows the next, the last one's button opens the online manual (also on
@@ -912,6 +913,9 @@ impl App {
     /// card is up or Windows takes no notifications (a full-screen program) it waits for the
     /// next such moment. The card on screen leaves as soon as the icons are hidden.
     pub(super) fn offer_icons_twice(&mut self, what: &'static str) {
+        if pecofence_platform::desktop::winrust_compat_requested() {
+            return;
+        }
         if self.state.config.settings.hide_real_icons {
             if let Some((notice, _)) = self.welcome.take_if(|(_, w)| *w == Welcome::IconsTwice) {
                 tracing::info!(

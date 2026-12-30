@@ -18,7 +18,7 @@ $ErrorActionPreference='Stop'
 $package = Split-Path -Parent $PSScriptRoot
 $manifestPath = Join-Path $package 'release-manifest.json'
 if (!(Test-Path -LiteralPath $manifestPath -PathType Leaf)) { throw 'Run from the extracted release package, not the source checkout.' }
-$manifest = Get-Content -LiteralPath $manifestPath -Raw | ConvertFrom-Json
+$manifest = Get-Content -LiteralPath $manifestPath -Encoding UTF8 -Raw | ConvertFrom-Json
 $stockExpected='0DB4C715B5986DBBA5D3A30E681714E893DE8E03A5433FB5719768A5589BDA64'
 if ($manifest.winrustVersion -ne 'v0.9.1' -or $manifest.officialRustExplorerSha256 -ne $stockExpected -or $manifest.patchedRustExplorerSha256 -notmatch '^[0-9A-Fa-f]{64}$') { throw 'Invalid release manifest.' }
 $patchedExpected=[string]$manifest.patchedRustExplorerSha256
@@ -39,7 +39,7 @@ function IsAdmin {
     ([Security.Principal.WindowsPrincipal]::new([Security.Principal.WindowsIdentity]::GetCurrent())).IsInRole([Security.Principal.WindowsBuiltInRole]::Administrator)
 }
 function CheckVersion {
-    if (!(Test-Path -LiteralPath $versionFile -PathType Leaf) -or (Get-Content -LiteralPath $versionFile -Raw).Trim() -ne 'v0.9.1') { throw 'This package supports WinRust v0.9.1 only. No files changed.' }
+    if (!(Test-Path -LiteralPath $versionFile -PathType Leaf) -or (Get-Content -LiteralPath $versionFile -Encoding UTF8 -Raw).Trim() -ne 'v0.9.1') { throw 'This package supports WinRust v0.9.1 only. No files changed.' }
 }
 function SwapVerified([string]$Destination,[string]$From,[string]$CurrentHash,[string]$NewHash) {
     # Every path is explicit. Preserve the previous on-disk executable even if
@@ -73,10 +73,10 @@ function SwapVerified([string]$Destination,[string]$From,[string]$CurrentHash,[s
 }
 switch ($Action) {
  'Status' {
-    $version=if(Test-Path -LiteralPath $versionFile -PathType Leaf){(Get-Content -LiteralPath $versionFile -Raw).Trim()}else{'not found'}
+    $version=if(Test-Path -LiteralPath $versionFile -PathType Leaf){(Get-Content -LiteralPath $versionFile -Encoding UTF8 -Raw).Trim()}else{'not found'}
     $h=Hash $target
     $state=if($h -eq $stockExpected){'official v0.9.1'}elseif($h -eq $patchedExpected){'this release'}elseif(!$h){'not installed'}else{'unsupported/other build'}
-    [pscustomobject]@{WinRustVersion=$version;DesktopComponent=$state;Target=$target;StockBackupVerified=((Hash $backup) -eq $stockExpected);PortableConfigPresent=(Test-Path -LiteralPath $config -PathType Leaf);BridgeMarkerPresent=(Test-Path -LiteralPath $marker -PathType Leaf)}
+    [pscustomobject]@{WinRustVersion=$version;ReplaceExplorer=((Get-ItemProperty -LiteralPath 'HKCU:\Software\rs-shell' -ErrorAction SilentlyContinue).ReplaceExplorer -eq 1);NativeDesktop=((Get-ItemProperty -LiteralPath 'HKCU:\Software\rs-shell' -ErrorAction SilentlyContinue).NativeDesktop -eq 1);DesktopComponent=$state;Target=$target;StockBackupVerified=((Hash $backup) -eq $stockExpected);PortableConfigPresent=(Test-Path -LiteralPath $config -PathType Leaf);BridgeMarkerPresent=(Test-Path -LiteralPath $marker -PathType Leaf)}
  }
  'Install' {
     CheckVersion
@@ -105,13 +105,16 @@ switch ($Action) {
     }
  }
  'Connect' {
+    CheckVersion
+    if ((Hash $target) -ne $patchedExpected) { throw 'Install the matching bridge and restart first.' }
     if (IsAdmin) { throw 'Connect is a per-user operation. Run in a normal, non-elevated PowerShell.' }
     if (!(Test-Path -LiteralPath $config -PathType Leaf)) { throw 'Open Enhanced\pecofence.exe once, then exit it normally so config.json exists.' }
-    $cfg=Get-Content -LiteralPath $config -Raw | ConvertFrom-Json
-    if ($cfg.settings.hideRealIcons -ne $false -or $cfg.settings.hideInboxWhenIconsShown -ne $true) { throw 'Set hideRealIcons=false and hideInboxWhenIconsShown=true in the portable PecoFence settings first; no configuration changed.' }
+    try { $cfg=Get-Content -LiteralPath $config -Encoding UTF8 -Raw | ConvertFrom-Json }
+    catch { throw 'Cannot parse the local UTF-8 configuration. Exit PecoFence normally and retry.' }
+    if ($cfg.settings.hideRealIcons -isnot [bool] -or $cfg.settings.hideRealIcons -or $cfg.settings.hideInboxWhenIconsShown -isnot [bool] -or !$cfg.settings.hideInboxWhenIconsShown) { throw 'Set hideRealIcons=false and hideInboxWhenIconsShown=true in the portable PecoFence settings first; no configuration changed.' }
     $absolute=(Resolve-Path -LiteralPath $config).Path
     if (Test-Path -LiteralPath $marker -PathType Leaf) {
-       if ((Get-Content -LiteralPath $marker -Raw).Trim() -ieq $absolute) { Write-Output 'Bridge already connected.'; break }
+       if ((Get-Content -LiteralPath $marker -Encoding UTF8 -Raw).Trim() -ieq $absolute) { Write-Output 'Bridge already connected.'; break }
        throw 'An existing bridge marker points elsewhere; refusing to replace it. Back it up and review manually.'
     }
     if ($PSCmdlet.ShouldProcess($marker,'Connect the current user to this portable configuration')) {
@@ -123,7 +126,7 @@ switch ($Action) {
  'Disconnect' {
     if (IsAdmin) { throw 'Disconnect is a per-user operation. Run in normal PowerShell.' }
     if (!(Test-Path -LiteralPath $marker -PathType Leaf)) { Write-Output 'Bridge marker absent.'; break }
-    if ((Get-Content -LiteralPath $marker -Raw).Trim() -ine ([IO.Path]::GetFullPath($config))) { throw 'Marker belongs to a different portable copy; refusing to remove it.' }
+    if ((Get-Content -LiteralPath $marker -Encoding UTF8 -Raw).Trim() -ine ([IO.Path]::GetFullPath($config))) { throw 'Marker belongs to a different portable copy; refusing to remove it.' }
     if ($PSCmdlet.ShouldProcess($marker,'Disconnect this portable instance')) {
        Remove-Item -LiteralPath $marker
        Write-Output 'Disconnected. The patched desktop will restore ordinary icons on its next check.'

@@ -14,7 +14,7 @@ function Invoke-AdminBridge([ValidateSet('Install','Restore')][string]$Action) {
 while ($true) {
     Write-Host ''
     Write-Host 'PecoFence-WinRust - v0.5.7 / WinRust v0.9.1 (unofficial)' -ForegroundColor Cyan
-    Write-Host 'Only choose Install if you have saved your work and confirmed WinRust v0.9.1 x64.'
+    Write-Host 'Requires WinRust v0.9.1 x64 in Replace Explorer mode (ReplaceExplorer=True, NativeDesktop=False).'
     Write-Host '1. Check status'
     Write-Host '2. Install matching WinRust desktop bridge (administrator approval)'
     Write-Host '3. Open portable PecoFence settings'
