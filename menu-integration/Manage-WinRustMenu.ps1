@@ -1,4 +1,4 @@
-[CmdletBinding()]
+﻿[CmdletBinding()]
 param(
     [Parameter(Mandatory)][ValidateSet("Register", "Unregister")][string]$Action,
     [string]$MenuDirectory = (Join-Path ([Environment]::GetFolderPath("LocalApplicationData")) "WinRust\desktop-menu.d"),
@@ -122,22 +122,23 @@ function EnsureUnchanged([string]$Path, [string]$InstalledHash, [string]$Origina
 }
 
 if ($Action -eq 'Register') {
-    $wrapper = Join-Path $toolRoot 'New-PecoFence-Fence.vbs'
     $exe = Join-Path (Split-Path -Parent $toolRoot) 'Enhanced\pecofence.exe'
     $cli = Join-Path (Split-Path -Parent $toolRoot) 'Enhanced\pecofence-cli.exe'
-    $wscript = Join-Path $env:SystemRoot 'System32\wscript.exe'
-    foreach ($file in @($wrapper, $wscript)) {
-        Plain $file $false
-        if (-not (Test-Path -LiteralPath $file -PathType Leaf)) { throw "Missing required file: $file" }
-    }
     if (-not $StageOnly) {
         foreach ($file in @($exe, $cli)) {
             Plain $file $false
             if (-not (Test-Path -LiteralPath $file -PathType Leaf)) { throw "Enhanced build is not available: $file" }
         }
     }
-    $name = (-join @([char]0x65B0,[char]0x5EFA)) + ' PecoFence ' + (-join @([char]0x6805,[char]0x680F))
-    $tsvBytes = $utf8.GetBytes("PecoFence`r`n$wscript`r`n$name`t//Nologo`t$wrapper`r`n")
+    # WinRust passes each TSV field as a separate argument. Use the .winrust
+    # marker for instance selection, including on systems without VBScript.
+    $name = switch -Regex ((Get-UICulture).Name) {
+        '^zh-(TW|HK|MO|Hant)' { '新增 PecoFence 圍欄'; break }
+        '^zh' { '新建 PecoFence 栅栏'; break }
+        '^ja' { 'PecoFence フェンスを作成'; break }
+        default { 'New PecoFence fence' }
+    }
+    $tsvBytes = $utf8.GetBytes("PecoFence`r`n$exe`r`n$name`t--portable`t--no-hide-icons`t--new-fence`r`n")
     $placementBytes = $utf8.GetBytes("direct`r`n")
     $tHash = HashBytes $tsvBytes
     $pHash = HashBytes $placementBytes

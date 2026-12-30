@@ -78,7 +78,6 @@ Source: "{#PayloadDir}\Enhanced\pecofence.exe"; DestDir: "{app}\Enhanced"; Flags
 Source: "{#PayloadDir}\Enhanced\THIRD-PARTY-LICENSES.txt"; DestDir: "{app}\Enhanced"; Flags: ignoreversion
 Source: "{#PayloadDir}\Enhanced\WebView2Loader.dll"; DestDir: "{app}\Enhanced"; Flags: ignoreversion
 Source: "{#PayloadDir}\menu-integration\Manage-WinRustMenu.ps1"; DestDir: "{app}\menu-integration"; Flags: ignoreversion
-Source: "{#PayloadDir}\menu-integration\New-PecoFence-Fence.vbs"; DestDir: "{app}\menu-integration"; Flags: ignoreversion
 Source: "{#PayloadDir}\Open-Settings.cmd"; DestDir: "{app}"; Flags: ignoreversion
 Source: "{#PayloadDir}\QUICK-START.md"; DestDir: "{app}"; Flags: ignoreversion
 Source: "{#PayloadDir}\release-manifest.json"; DestDir: "{app}"; Flags: ignoreversion
